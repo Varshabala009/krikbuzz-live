@@ -11,10 +11,12 @@ A mobile-first second-screen cricket match centre: live score, ball-by-ball feed
 | Live score and ball-by-ball feed, updated over a WebSocket | The page header and the **Balls** tab |
 | Reconnect with no gaps or duplicates: the client resumes with `since` | Turn off the network, wait, turn it back on: the badge shows Reconnecting, then Catching up, then Live, and the feed fills in order |
 | Sign up and log in (fan); admin seeded from the environment | **Sign in** in the header |
-| Predict the next over (0-5, 6-10, 11+), locked when the over starts, scored after it | **Predict** tab; **Board** tab for the leaderboard |
+| Predict the next over (0-5, 6-10, 11+), locked when the over starts, scored after it. The card shows your last 5 results and your accuracy, from your saved picks | **Predict** tab; **Board** tab for the leaderboard |
 | Fan chat: 5 per 10 s, AI moderation (422), presets only if moderation is down (503) | **Chat** tab |
 | One AI commentary line per ball, **written in advance** for a set of seeded matches (see below). Wickets, fours and sixes get a line **written live** by Gemini while someone is watching (tagged "Live AI"), within strict limits; the saved line, then a template (tagged "Auto"), are the fallbacks | Under each ball in the feed |
-| Ask the match: answers computed from stored balls, with the balls used; refuses predictions | **Ask** tab |
+| Ask the match: answers computed from stored balls, with the balls used; refuses predictions. Also answers "Why did the momentum change?", "What changed after the last wicket?" and "Which batter is under pressure?" by comparing stored numbers with a stated rule, never a cause | **Ask** tab |
+| Voice Ask: a microphone button fills the box with what it heard and sends it; answers can be read aloud (play, pause, stop), and are read automatically only after a spoken question. Typing always works | **Ask** tab, in a browser with speech recognition (Chrome, Edge, Safari) |
+| Short SIX, FOUR and OUT moments beside the score (1.2 s; none on replayed balls or with reduced motion) | The score in the header, while watching live |
 
 ## Requirements
 

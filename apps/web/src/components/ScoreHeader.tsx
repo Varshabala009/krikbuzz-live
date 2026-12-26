@@ -20,6 +20,8 @@ interface Props {
 }
 
 const FLASH = { wicket: 'flash-wicket', six: 'flash-boundary', four: 'flash-boundary' } as const;
+/** the short moment beside the score: text, and its colour (the event colours of the design) */
+export const MOMENT = { wicket: { text: 'OUT', cls: 'bg-wicket' }, six: { text: 'SIX', cls: 'bg-boundary' }, four: { text: 'FOUR', cls: 'bg-boundary' } } as const;
 
 /**
  * The scoreboard, in four rows: who and what state; the score; who is in; this over. Every value
@@ -60,6 +62,14 @@ export function ScoreHeader({ title, score, balls, live, newestSeq, connection, 
                 <span className="tabular text-[15px]"><span className="text-muted">Target </span>{score.target}</span>
               )}
               {required?.rate != null && <span className="tabular text-[15px]"><span className="text-muted">RRR </span>{required.rate.toFixed(2)}</span>}
+              {/* a moment for the ball that just arrived live: beside the score, never over it, no taps
+                  (pointer-events off), gone in 1.2 s; hidden under reduced motion; screen readers get
+                  the ball from the feed's own announcement, so this is aria-hidden */}
+              {event && (
+                <span aria-hidden className={`moment pointer-events-none select-none self-center rounded-md px-2 text-[15px] font-extrabold tracking-wide text-on-accent ${MOMENT[event].cls}`} data-moment={event}>
+                  {MOMENT[event].text}
+                </span>
+              )}
             </div>
             {required && (
               <p className="tabular text-[15px] font-semibold text-accent">Need {required.runsNeeded} from {required.ballsLeft} ball{required.ballsLeft === 1 ? '' : 's'}</p>

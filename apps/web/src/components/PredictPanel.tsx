@@ -5,7 +5,7 @@ import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useResource } from '../hooks/useResource.js';
 import { api, ApiError } from '../lib/api.js';
-import { lockedProgress, lockText } from '../lib/pickCard.js';
+import { lockedProgress, lockText, recentForm } from '../lib/pickCard.js';
 import type { Session } from '../lib/session.js';
 import { trackerText } from '../lib/tracker.js';
 import { ErrorState, Skeleton } from './States.js';
@@ -110,7 +110,7 @@ export function PredictPanel({ matchId, session, overKey, balls, live, onSignIn 
                 const selected = choice === b;
                 const Icon = selected ? CheckCircle2 : Circle;
                 return (
-                  <label key={b} className={`flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 px-1 text-center has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus ${selected ? 'border-accent bg-accent text-on-accent' : 'border-line bg-surface'}`}>
+                  <label key={b} className={`flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 px-1 text-center has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus ${selected ? 'pick-selected border-accent bg-accent text-on-accent' : 'border-line bg-surface'}`}>
                     <input type="radio" name={`${id}-bucket`} value={b} checked={selected} onChange={() => setChoice(b)} className="sr-only" />
                     <Icon className="h-5 w-5" aria-hidden />
                     <span className="tabular text-xl font-bold leading-none">{b}</span>
@@ -133,10 +133,43 @@ export function PredictPanel({ matchId, session, overKey, balls, live, onSignIn 
         picks.length === 0 ? (
           <p className="text-[15px] text-muted">No picks yet. Choose a range above; it locks when the over starts and is scored when it ends.</p>
         ) : (
-          <p className="tabular text-[15px] text-muted">Your total: <span className="font-semibold text-primary">{mine.data.totalPoints} points</span> from {picks.length} pick{picks.length === 1 ? '' : 's'}</p>
+          <>
+            <p className="tabular text-[15px] text-muted">Your total: <span className="font-semibold text-primary">{mine.data.totalPoints} points</span> from {picks.length} pick{picks.length === 1 ? '' : 's'}</p>
+            <RecentForm picks={picks} />
+          </>
         )
       )}
     </div>
+  );
+}
+
+const FORM_STYLE = {
+  exact: { text: 'Right', cls: 'border-accent text-accent' },
+  near: { text: 'Close', cls: 'border-boundary text-boundary' },
+  miss: { text: 'Miss', cls: 'border-line text-muted' },
+  void: { text: 'Void', cls: 'border-line text-muted' },
+} as const;
+
+/** The last 5 finished picks and accuracy, from the fan's real saved picks. */
+export function RecentForm({ picks }: { picks: readonly MyPredictionDto[] }) {
+  const form = recentForm(picks);
+  if (form.last5.length === 0) return null;
+  return (
+    <section className={card} aria-label="Your recent picks">
+      <h3 className="text-[15px] font-semibold">Your last {form.last5.length === 1 ? 'result' : `${form.last5.length} results`}</h3>
+      <ol className="mt-2 flex flex-wrap gap-1.5">
+        {form.last5.map((r) => (
+          <li key={r.id} className={`tabular rounded-md border px-2 py-1 text-[13px] ${FORM_STYLE[r.result].cls}`} title={`${r.label}: picked ${r.bucket}${r.overRuns === null ? '' : `, it scored ${r.overRuns}`}`}>
+            <span className="font-semibold">{FORM_STYLE[r.result].text}</span> <span className="text-muted">{r.bucket}{r.overRuns === null ? '' : ` → ${r.overRuns}`}</span>
+            <span className="sr-only">, {r.label}{r.points !== null ? `, ${r.points} points` : ''}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="tabular mt-2 text-[15px] text-muted">
+        {form.accuracy === null ? 'No scored picks yet (void overs do not count).'
+          : <>Accuracy: <span className="font-semibold text-primary">{form.accuracy}%</span>, the right range in {form.exact} of {form.scored} scored pick{form.scored === 1 ? '' : 's'}{picks.length >= 20 ? ' (your latest 20 picks)' : ''}.</>}
+      </p>
+    </section>
   );
 }
 

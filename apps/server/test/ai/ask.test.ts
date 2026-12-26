@@ -45,6 +45,30 @@ describeDb('Ask the match', { timeout: CPU_HEAVY_TEST_TIMEOUT_MS }, () => {
     await s.close();
   });
 
+  it('momentum, last wicket and pressure answers come from the stored balls, with stored balls as evidence', async () => {
+    const s = await setup(60);
+    const stored = new Set((await s.db.pool.query<{ seq: number }>('SELECT seq FROM balls')).rows.map((r) => r.seq));
+    for (const [q, intent] of [['Why did the momentum change?', 'momentum'], ['What changed after the last wicket?', 'since_wicket'], ['Which batter is under pressure?', 'pressure']] as const) {
+      const body = (await s.ask(q)).json();
+      expect(body, q).toMatchObject({ kind: 'answer', intent, classifiedBy: 'code' });
+      expect(body.evidence.length, q).toBeGreaterThan(0);
+      for (const e of body.evidence) expect(stored.has(e.seq)).toBe(true);
+      expect(body.answer).not.toMatch(/\bbecause\b|\bdue to\b/i);
+    }
+    // the momentum figures match a separate SQL count over the same innings
+    const { rows } = await s.db.pool.query<{ innings: number; seq: number; legal: boolean; total_runs: number }>(
+      "SELECT innings, seq, legal, total_runs FROM balls WHERE match_id = 'demo' AND cycle = (SELECT max(cycle) FROM balls WHERE match_id = 'demo') ORDER BY seq",
+    );
+    const inn = rows.filter((r) => r.innings === rows.at(-1)!.innings);
+    let legal = 0; let recent = 0; let before = 0;
+    for (const r of [...inn].reverse()) { if (r.legal) legal++; if (legal <= 12) recent += r.total_runs; else if (legal <= 24) before += r.total_runs; }
+    const m = (await s.ask('Why did the momentum change?')).json();
+    if (legal >= 24) expect(m.answer).toContain(`the last 12 legal balls went for ${recent} run`);
+    if (legal >= 24) expect(m.answer).toContain(`The 12 before went for ${before} run`);
+    else expect(m.answer).toMatch(/^Too few balls/);
+    await s.close();
+  });
+
   it('the score answer is the stored score of the latest ball', async () => {
     const s = await setup(20);
     const { rows: [last] } = await s.db.pool.query("SELECT state FROM balls WHERE match_id = 'demo' ORDER BY seq DESC LIMIT 1");

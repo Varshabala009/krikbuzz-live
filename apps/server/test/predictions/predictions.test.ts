@@ -1,3 +1,4 @@
+import { pointsFor } from '@krikbuzz/shared';
 import { describe, expect, it } from 'vitest';
 import { lockOver, markLocked } from '../../src/db/queries/overs.js';
 import { DbSink } from '../../src/services/dbSink.js';
@@ -126,6 +127,42 @@ describeDb('predictions', { timeout: CPU_HEAVY_TEST_TIMEOUT_MS }, () => {
     const res = await pending;
     expect(res.statusCode).toBe(409);
     expect((await db().pool.query('SELECT count(*)::int AS n FROM predictions')).rows[0].n).toBe(0);
+    await s.close();
+  });
+
+  it('simultaneous picks from one fan save only one: 10 at once give one 201, nine 409s and one row', async () => {
+    const s = await setup();
+    const fan = await signupFan(s.app, 1);
+    await s.playTo(s.firstOf(1, 2).index);
+    const buckets = ['0-5', '6-10', '11+'] as const;
+    const results = await Promise.all(Array.from({ length: 10 }, (_, i) => s.pick(fan.token, { innings: 1, over: 3, bucket: buckets[i % 3] })));
+    const codes = results.map((r) => r.statusCode).sort();
+    expect(codes).toEqual([201, ...Array<number>(9).fill(409)]);
+    const won = results.find((r) => r.statusCode === 201)!.json().prediction.bucket;
+    const { rows } = await db().pool.query('SELECT user_id, bucket FROM predictions');
+    expect(rows).toEqual([{ user_id: fan.user.id, bucket: won }]);
+    await s.close();
+  });
+
+  it('many fans\' picks are all scored correctly: 30 fans, each checked against pointsFor', async () => {
+    const s = await setup();
+    const fans = await Promise.all(Array.from({ length: 30 }, (_, i) => signupFan(s.app, `m${i}`)));
+    await s.playTo(s.firstOf(1, 2).index);
+    const buckets = ['0-5', '6-10', '11+'] as const;
+    const chosen = fans.map((_, i) => buckets[(i * 7) % 3]!);
+    const res = await Promise.all(fans.map((f, i) => s.pick(f.token, { innings: 1, over: 3, bucket: chosen[i] })));
+    expect(res.every((r) => r.statusCode === 201)).toBe(true);
+    await s.playTo(s.lastOf(1, 3).index);
+    // the over's runs, worked out from the script, not from the app's scoring
+    const over = s.script.entries.filter((e) => e.innings === 1 && e.over === 3);
+    const runs = over.at(-1)!.state.current.runs - s.script.entries[over[0]!.index - 1]!.state.current.runs;
+    for (const [i, f] of fans.entries()) {
+      const mine = (await s.app.inject({ method: 'GET', url: URL, headers: bearer(f.token) })).json();
+      expect(mine.predictions[0], `fan ${i}`).toMatchObject({ status: 'scored', overRuns: runs, points: pointsFor(chosen[i]!, runs) });
+      expect(mine.totalPoints).toBe(pointsFor(chosen[i]!, runs));
+    }
+    const { rows } = await db().pool.query<{ n: number; total: number }>('SELECT count(*)::int AS n, sum(points)::int AS total FROM prediction_scores');
+    expect(rows[0]).toEqual({ n: 30, total: chosen.reduce((sum, b) => sum + pointsFor(b, runs), 0) });
     await s.close();
   });
 

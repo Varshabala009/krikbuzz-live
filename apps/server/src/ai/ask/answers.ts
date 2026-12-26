@@ -176,3 +176,138 @@ export function runRate(balls: readonly AskBall[]): Answer {
   }
   return { answer, computation: 'Runs divided by legal balls, times 6, from the score stored with the latest ball.', evidence: evidence([last]) };
 }
+
+// ---- "why" questions: code compares stored numbers and states the rule; it never names a cause ----
+
+/** The balls of the current innings (the innings of the latest stored ball). */
+function currentInnings(balls: readonly AskBall[]): AskBall[] {
+  const last = balls.at(-1);
+  return last ? balls.filter((b) => b.innings === last.innings) : [];
+}
+const sumRuns = (bs: readonly AskBall[]) => bs.reduce((s, b) => s + b.total_runs, 0);
+const countWickets = (bs: readonly AskBall[]) => bs.filter((b) => b.delivery.wicket).length;
+const legalCount = (bs: readonly AskBall[]) => bs.filter((b) => b.legal).length;
+const rate = (runs: number, legal: number) => (legal === 0 ? 0 : (runs / legal) * 6);
+const NO_CAUSE = 'The stored balls show what changed, not why.';
+
+export const MOMENTUM_WINDOW = 12;
+
+/**
+ * Splits an innings into the last `size` legal balls and the `size` before them, walking back
+ * from the latest ball. A wide or no-ball counts with the legal ball that follows it, and one
+ * after the latest legal ball counts with the latest group.
+ */
+export function lastTwoWindows(innings: readonly AskBall[], size = MOMENTUM_WINDOW): { recent: AskBall[]; before: AskBall[] } | null {
+  const recent: AskBall[] = [];
+  const before: AskBall[] = [];
+  let legalSeen = 0;
+  for (let i = innings.length - 1; i >= 0; i--) {
+    const b = innings[i]!;
+    if (b.legal) legalSeen += 1;
+    if (legalSeen <= size) recent.unshift(b);
+    else if (legalSeen <= size * 2) before.unshift(b);
+    else break;
+  }
+  return legalCount(before) === size ? { recent, before } : null;
+}
+
+const groupText = (runs: number, wkts: number) => `${plural(runs, 'run')} and ${plural(wkts, 'wicket')}`;
+
+export function momentum(balls: readonly AskBall[]): Answer {
+  const inn = currentInnings(balls);
+  if (inn.length === 0) return NO_BALLS;
+  const n = inn[0]!.innings;
+  const split = lastTwoWindows(inn);
+  if (!split) {
+    const legal = legalCount(inn);
+    return {
+      answer: `Too few balls to compare yet: innings ${n} has ${plural(legal, 'legal ball')}, and the comparison needs ${MOMENTUM_WINDOW * 2} (the last ${MOMENTUM_WINDOW} and the ${MOMENTUM_WINDOW} before).`,
+      computation: `Counted the legal balls of innings ${n}. The comparison needs two groups of ${MOMENTUM_WINDOW}.`,
+      evidence: evidence(inn),
+    };
+  }
+  const r = { runs: sumRuns(split.recent), wkts: countWickets(split.recent) };
+  const p = { runs: sumRuns(split.before), wkts: countWickets(split.before) };
+  const diff = r.runs - p.runs;
+  const runsPart = diff > 0 ? `${plural(diff, 'run')} more` : diff < 0 ? `${plural(-diff, 'run')} fewer` : 'the same number of runs';
+  const wktsPart = r.wkts > p.wkts ? `${plural(r.wkts - p.wkts, 'wicket')} more fell` : r.wkts < p.wkts ? `${plural(p.wkts - r.wkts, 'wicket')} fewer fell` : 'the same number of wickets fell';
+  return {
+    answer: `In innings ${n}, the last ${MOMENTUM_WINDOW} legal balls went for ${groupText(r.runs, r.wkts)} (${formatRate(rate(r.runs, MOMENTUM_WINDOW))} an over). `
+      + `The ${MOMENTUM_WINDOW} before went for ${groupText(p.runs, p.wkts)} (${formatRate(rate(p.runs, MOMENTUM_WINDOW))} an over). `
+      + `So ${runsPart} came, and ${wktsPart}. ${NO_CAUSE}`,
+    computation: `Runs (extras included) and wickets in the last ${MOMENTUM_WINDOW} legal balls of innings ${n}, against the ${MOMENTUM_WINDOW} legal balls before them. A wide or no-ball counts with the legal ball after it. Rate = runs ÷ ${MOMENTUM_WINDOW} × 6.`,
+    evidence: evidence([...split.before, ...split.recent].filter((b) => b.delivery.wicket || b.batter_runs >= 4)),
+  };
+}
+
+export const MIN_BALLS_FOR_RATE = 6;
+
+export function sinceLastWicket(balls: readonly AskBall[]): Answer {
+  const inn = currentInnings(balls);
+  if (inn.length === 0) return NO_BALLS;
+  const n = inn[0]!.innings;
+  const at = inn.map((b) => Boolean(b.delivery.wicket)).lastIndexOf(true);
+  if (at < 0) return { answer: `No wicket has fallen in innings ${n} yet.`, computation: `No stored ball of innings ${n} has a dismissal.`, evidence: evidence(inn.slice(-1)) };
+  const wicket = inn[at]!;
+  const upTo = inn.slice(0, at + 1);
+  const after = inn.slice(at + 1);
+  const b = { runs: sumRuns(upTo), legal: legalCount(upTo) };
+  const a = { runs: sumRuns(after), legal: legalCount(after) };
+  const head = `The last wicket was ${wicket.player_out} at ${label(wicket)}. Up to and including that ball: ${plural(b.runs, 'run')} from ${plural(b.legal, 'legal ball')}, ${formatRate(rate(b.runs, b.legal))} an over.`;
+  let tail: string;
+  if (a.legal === 0) tail = ' No legal ball has been bowled since, so there is nothing to compare yet.';
+  else {
+    tail = ` Since then: ${plural(a.runs, 'run')} from ${plural(a.legal, 'legal ball')}, ${formatRate(rate(a.runs, a.legal))} an over.`;
+    if (a.legal < MIN_BALLS_FOR_RATE) tail += ` That is only ${plural(a.legal, 'legal ball')}, too few for the rate to mean much.`;
+    else tail += ` ${NO_CAUSE}`;
+  }
+  return {
+    answer: head + tail,
+    computation: `Run rate = runs (extras included) ÷ legal balls × 6, for innings ${n} up to and including the latest wicket, and for the balls after it. Under ${MIN_BALLS_FOR_RATE} legal balls is called too few.`,
+    evidence: evidence([wicket, ...after]),
+  };
+}
+
+export const MIN_BALLS_FOR_PRESSURE = 6;
+
+export interface PressureFigures { player: string; runs: number; balls: number; dots: number; strikeRate: number }
+
+/** Runs, balls faced (wides excluded, like the scorecard), dot balls and strike rate in one innings. */
+export function pressureFigures(innings: readonly AskBall[], player: string): PressureFigures {
+  const faced = innings.filter((b) => b.striker === player && b.delivery.kind !== 'wide');
+  const runs = faced.reduce((s, b) => s + b.batter_runs, 0);
+  const dots = faced.filter((b) => b.batter_runs === 0).length;
+  return { player, runs, balls: faced.length, dots, strikeRate: faced.length === 0 ? 0 : (runs / faced.length) * 100 };
+}
+
+const sr = (x: number) => x.toFixed(1);
+const PRESSURE_RULE = `Rule: the batter with the lower strike rate (runs per 100 balls faced) is under more pressure; if equal, the one with more dot balls. Each needs at least ${MIN_BALLS_FOR_PRESSURE} balls faced.`;
+
+export function pressure(balls: readonly AskBall[]): Answer {
+  const last = balls.at(-1);
+  if (!last) return NO_BALLS;
+  if (last.state.status !== 'in_progress') {
+    return { answer: 'No innings is in progress right now, so there are no current batters to compare.', computation: 'The match state stored with the latest ball is not in progress.', evidence: evidence([last]) };
+  }
+  const inn = currentInnings(balls);
+  const pair = [last.state.current.striker, last.state.current.nonStriker];
+  const [x, y] = pair.map((p) => pressureFigures(inn, p)) as [PressureFigures, PressureFigures];
+  const line = (f: PressureFigures) => `${f.player} ${f.runs} from ${plural(f.balls, 'ball')} (strike rate ${sr(f.strikeRate)}, ${plural(f.dots, 'dot ball')})`;
+  const figures = `${line(x)}; ${line(y)}.`;
+  const theirBalls = inn.filter((b) => pair.includes(b.striker));
+  const ev = evidence(theirBalls);
+  const computation = `${PRESSURE_RULE} Balls faced exclude wides; a dot ball is one faced with no runs off the bat. Current batters from the state stored with the latest ball.`;
+  const short = [x, y].filter((f) => f.balls < MIN_BALLS_FOR_PRESSURE);
+  if (short.length > 0) {
+    return {
+      answer: `Too few balls to say: ${short.map((f) => `${f.player} has faced ${plural(f.balls, 'ball')}`).join(' and ')}, and the rule needs at least ${MIN_BALLS_FOR_PRESSURE} each. ${figures}`,
+      computation, evidence: ev,
+    };
+  }
+  const byRate = x.strikeRate - y.strikeRate;
+  const under = byRate < 0 ? x : byRate > 0 ? y : x.dots > y.dots ? x : y.dots > x.dots ? y : null;
+  const verdict = under === null
+    ? 'By this rule neither is under more pressure: same strike rate and same dot balls.'
+    : `By this rule, ${under.player} is under more pressure${byRate === 0 ? ' (same strike rate, more dot balls)' : ' (lower strike rate)'}.`;
+  return { answer: `${verdict} ${figures} This is a rule about scoring, not about how they feel.`, computation, evidence: ev };
+}

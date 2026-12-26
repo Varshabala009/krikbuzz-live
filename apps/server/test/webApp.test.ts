@@ -33,6 +33,17 @@ describe('serving the web app', () => {
     expect(page.headers['cache-control']).toBe('no-cache');
   });
 
+  it('sends no header that would block the microphone or speech on the page (voice Ask)', async () => {
+    const app = await buildApp({ webRoot: root });
+    const page = await app.inject({ method: 'GET', url: '/', headers: { accept: 'text/html' } });
+    expect(page.statusCode).toBe(200);
+    const blocking = ['permissions-policy', 'feature-policy'].filter((h) => /microphone|speaker/i.test(String(page.headers[h] ?? '')));
+    expect(blocking).toEqual([]);
+    // a Content-Security-Policy would not block the mic, but a connect-src one could block the API; none is sent
+    expect(page.headers['content-security-policy']).toBeUndefined();
+    await app.close();
+  });
+
   it('keeps the JSON 404 for API paths and for non-HTML requests', async () => {
     const app = await buildApp({ webRoot: root });
     for (const [url, accept] of [['/api/nope', 'text/html'], ['/missing.js', '*/*'], ['/ws', 'text/html']] as const) {

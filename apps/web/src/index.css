@@ -79,9 +79,19 @@ html, body { background: var(--bg-page); color: var(--text-primary); font-family
 li.ball-enter.flash-wicket { animation: slide-in 160ms ease-out, flash-wicket 900ms ease-out; }
 li.ball-enter.flash-boundary-soft { animation: slide-in 160ms ease-out, flash-boundary-soft 600ms ease-out; }
 
+/* SIX / FOUR / OUT beside the score: pops in, holds, fades out, all within 1.2 s (under 1.5 s).
+   It ends invisible (forwards), so it never lingers; under reduced motion it is not shown at all. */
+@keyframes moment { 0% { opacity: 0; transform: scale(0.8); } 12% { opacity: 1; transform: scale(1.08); } 22% { transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; } }
+.moment { animation: moment 1200ms ease-out forwards; }
+
+/* the selected prediction range: a short press-in, then still */
+@keyframes pick-select { 0% { transform: scale(0.94); } 60% { transform: scale(1.03); } 100% { transform: scale(1); } }
+.pick-selected { animation: pick-select 220ms ease-out; }
+
 /* the ball an Ask answer pointed to: a still outline (no motion), removed after a moment */
 .jump-target { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  .moment { display: none; }
 }

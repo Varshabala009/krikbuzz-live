@@ -37,6 +37,12 @@ export function answerFor(intent: Intent, balls: readonly AskBall[]): Answer {
       return answers.wickets(balls);
     case 'run_rate':
       return answers.runRate(balls);
+    case 'momentum':
+      return answers.momentum(balls);
+    case 'since_wicket':
+      return answers.sinceLastWicket(balls);
+    case 'pressure':
+      return answers.pressure(balls);
   }
 }
 

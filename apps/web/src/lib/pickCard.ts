@@ -1,4 +1,5 @@
-import type { BallDto, LiveDto } from '@krikbuzz/shared';
+import { ADJACENT_POINTS, EXACT_POINTS } from '@krikbuzz/shared';
+import type { BallDto, LiveDto, MyPredictionDto } from '@krikbuzz/shared';
 import { endsOver } from './overView.js';
 
 type OverRef = { cycle: number; innings: 1 | 2; over: number };
@@ -24,4 +25,28 @@ export function lockedProgress(pick: OverRef, latest: BallDto | undefined, live:
   if (!latest || !live || live.seq !== latest.seq) return null;
   if (latest.cycle !== pick.cycle || live.innings !== pick.innings || live.over.over !== pick.over) return null;
   return { runs: live.over.runs, legalBalls: live.over.legalBalls };
+}
+
+export type FormResult = 'exact' | 'near' | 'miss' | 'void';
+
+/**
+ * The fan's recent form, from their real saved picks as the server returned them (its latest
+ * 20, newest first). Only finished picks count; void overs show but are left out of accuracy.
+ */
+export function recentForm(picks: readonly MyPredictionDto[]): {
+  last5: { id: number; label: string; bucket: string; overRuns: number | null; points: number | null; result: FormResult }[];
+  scored: number;
+  exact: number;
+  accuracy: number | null;
+} {
+  const finished = picks.filter((p) => p.status === 'scored' || p.status === 'void');
+  const resultOf = (p: MyPredictionDto): FormResult => p.status === 'void' ? 'void' : p.points === EXACT_POINTS ? 'exact' : p.points === ADJACENT_POINTS ? 'near' : 'miss';
+  const scored = finished.filter((p) => p.status === 'scored');
+  const exact = scored.filter((p) => p.points === EXACT_POINTS).length;
+  return {
+    last5: finished.slice(0, 5).map((p) => ({ id: p.id, label: `Inn ${p.innings}, over ${p.over + 1}`, bucket: p.bucket, overRuns: p.overRuns, points: p.points, result: resultOf(p) })),
+    scored: scored.length,
+    exact,
+    accuracy: scored.length === 0 ? null : Math.round((exact / scored.length) * 100),
+  };
 }
