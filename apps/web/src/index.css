@@ -88,6 +88,19 @@ li.ball-enter.flash-boundary-soft { animation: slide-in 160ms ease-out, flash-bo
 @keyframes pick-select { 0% { transform: scale(0.94); } 60% { transform: scale(1.03); } 100% { transform: scale(1); } }
 .pick-selected { animation: pick-select 220ms ease-out; }
 
+/* Every button: a pressed state on top of the global focus ring. Hover only where the device
+   can hover, so it never sticks after a tap. Brightness, not size, so nothing moves; the small
+   press-in is skipped under reduced motion. */
+@layer base {
+  @media (hover: hover) {
+    button:not(:disabled):hover { filter: brightness(1.08); }
+  }
+  button:not(:disabled):active { filter: brightness(0.9); }
+  @media (prefers-reduced-motion: no-preference) {
+    button:not(:disabled):active { transform: translateY(1px); }
+  }
+}
+
 /* the ball an Ask answer pointed to: a still outline (no motion), removed after a moment */
 .jump-target { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 

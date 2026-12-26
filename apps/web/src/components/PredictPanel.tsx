@@ -110,7 +110,7 @@ export function PredictPanel({ matchId, session, overKey, balls, live, onSignIn 
                 const selected = choice === b;
                 const Icon = selected ? CheckCircle2 : Circle;
                 return (
-                  <label key={b} className={`flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 px-1 text-center has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus ${selected ? 'pick-selected border-accent bg-accent text-on-accent' : 'border-line bg-surface'}`}>
+                  <label key={b} className={`flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 px-1 text-center has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus ${selected ? 'pick-selected border-accent bg-accent text-on-accent' : 'border-line bg-surface hover:border-accent/70 hover:bg-raised active:bg-page'} transition-colors`}>
                     <input type="radio" name={`${id}-bucket`} value={b} checked={selected} onChange={() => setChoice(b)} className="sr-only" />
                     <Icon className="h-5 w-5" aria-hidden />
                     <span className="tabular text-xl font-bold leading-none">{b}</span>
@@ -159,7 +159,7 @@ export function RecentForm({ picks }: { picks: readonly MyPredictionDto[] }) {
       <h3 className="text-[15px] font-semibold">Your last {form.last5.length === 1 ? 'result' : `${form.last5.length} results`}</h3>
       <ol className="mt-2 flex flex-wrap gap-1.5">
         {form.last5.map((r) => (
-          <li key={r.id} className={`tabular rounded-md border px-2 py-1 text-[13px] ${FORM_STYLE[r.result].cls}`} title={`${r.label}: picked ${r.bucket}${r.overRuns === null ? '' : `, it scored ${r.overRuns}`}`}>
+          <li key={r.id} className={`tabular rounded-md border px-2 py-1 text-[13px] transition-colors hover:bg-surface ${FORM_STYLE[r.result].cls}`} title={`${r.label}: picked ${r.bucket}${r.overRuns === null ? '' : `, it scored ${r.overRuns}`}`}>
             <span className="font-semibold">{FORM_STYLE[r.result].text}</span> <span className="text-muted">{r.bucket}{r.overRuns === null ? '' : ` → ${r.overRuns}`}</span>
             <span className="sr-only">, {r.label}{r.points !== null ? `, ${r.points} points` : ''}</span>
           </li>

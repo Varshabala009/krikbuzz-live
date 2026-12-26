@@ -75,6 +75,35 @@ describeDb('startServer', { timeout: REAL_TIME_TEST_TIMEOUT_MS }, () => {
     for (const m of lines) expect(m.live?.seq).toBe(m.seq);
   });
 
+  it('the match endpoint reports the real number of open connections as "watching"; sockets get no new message', async () => {
+    db = await freshDatabase();
+    started = await startServer({ DATABASE_URL: db.url, JWT_SECRET: TEST_JWT_SECRET, MIGRATE_ON_START: 'false', SIM_INTERVAL_MS: '500' });
+    await started.app.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = started.app.server.address() as { port: number };
+    const watching = async () => (await started!.app.inject({ method: 'GET', url: '/api/matches/demo' })).json().watching;
+    expect(await watching()).toBe(0);
+    const { WebSocket } = await import('ws');
+    const open = (q: string) => new Promise<{ ws: InstanceType<typeof WebSocket>; types: Set<string> }>((resolve) => {
+      const types = new Set<string>();
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?matchId=demo${q}`);
+      ws.on('message', (d) => types.add(JSON.parse(String(d)).type));
+      ws.on('open', () => resolve({ ws, types }));
+    });
+    const a = await open('');
+    const b = await open('&extras=1');
+    await wait(200);
+    expect(await watching()).toBe(2);
+    a.ws.close();
+    await wait(300);
+    expect(await watching()).toBe(1);
+    await wait(1200);
+    b.ws.close();
+    expect([...a.types].every((t) => t === 'ball')).toBe(true);
+    expect([...b.types].every((t) => ['ball', 'hello', 'gap', 'hb', 'commentary', 'chat'].includes(t))).toBe(true);
+    // an unknown match is still 404, with no count
+    expect((await started.app.inject({ method: 'GET', url: '/api/matches/nope' })).statusCode).toBe(404);
+  });
+
   it('resumes from the stored balls after a restart', async () => {
     db = await freshDatabase();
     const env = { DATABASE_URL: db.url, JWT_SECRET: TEST_JWT_SECRET, MIGRATE_ON_START: 'false', SIM_INTERVAL_MS: '500' };

@@ -12,10 +12,15 @@ export const CHIP: Record<OutcomeKind, string> = {
 };
 
 const CARD = {
-  wicket: { box: 'border-l-4 border-l-wicket bg-wicket/10', word: 'WICKET', wordClass: 'text-wicket', flash: 'flash-wicket' },
-  six: { box: 'border-l-4 border-l-boundary bg-boundary/10', word: 'SIX', wordClass: 'text-boundary', flash: 'flash-boundary-soft' },
-  four: { box: 'border-l-4 border-l-boundary bg-boundary/5', word: 'FOUR', wordClass: 'text-boundary', flash: 'flash-boundary-soft' },
+  wicket: { box: 'border-l-4 border-l-wicket bg-wicket/10', hover: 'hover:bg-wicket/12 hover:ring-1 hover:ring-inset hover:ring-wicket/50', word: 'WICKET', wordClass: 'text-wicket', flash: 'flash-wicket' },
+  six: { box: 'border-l-4 border-l-boundary bg-boundary/10', hover: 'hover:bg-boundary/15 hover:ring-1 hover:ring-inset hover:ring-boundary/50', word: 'SIX', wordClass: 'text-boundary', flash: 'flash-boundary-soft' },
+  four: { box: 'border-l-4 border-l-boundary bg-boundary/5', hover: 'hover:bg-boundary/12 hover:ring-1 hover:ring-inset hover:ring-boundary/40', word: 'FOUR', wordClass: 'text-boundary', flash: 'flash-boundary-soft' },
 } as const;
+/** each row's own hover (devices that can hover only): a soft background and a 1 px lift, by
+ *  transform so nothing below moves; the lift is off under reduced motion */
+export const ROW_HOVER = 'transition-[background-color,transform] duration-150 motion-safe:hover:-translate-y-px';
+/** tint strengths are capped so every text colour keeps 4.5:1 on page and surface (measured) */
+const PLAIN_HOVER = 'hover:bg-raised/70';
 
 /**
  * One delivery: over.ball, a result chip, bowler to batter once, then one commentary line.
@@ -29,7 +34,7 @@ export function BallRow({ ball, isNew, commentary = null }: { ball: BallDto; isN
   // "bowler to batter" once: many saved lines already open with both names, so then the line is it
   const named = commentary !== null && commentary.text.includes(ball.bowler) && commentary.text.includes(ball.striker);
   return (
-    <li id={`ball-${ball.seq}`} tabIndex={-1} className={`flex scroll-mt-64 gap-3 border-b border-line/40 px-4 py-2.5 ${card ? card.box : ''} ${isNew ? `ball-enter ${card ? card.flash : ''}` : ''}`}>
+    <li id={`ball-${ball.seq}`} tabIndex={-1} className={`flex scroll-mt-64 gap-3 border-b border-line/40 px-4 py-2.5 ${ROW_HOVER} ${card ? `${card.box} ${card.hover}` : PLAIN_HOVER} ${isNew ? `ball-enter ${card ? card.flash : ''}` : ''}`}>
       <span className="tabular w-10 shrink-0 pt-2.5 text-[14px] text-muted">{labelOf(ball)}</span>
       <span className={`tabular mt-0.5 flex h-10 min-w-10 shrink-0 items-center justify-center rounded-full px-1 text-base font-bold ${CHIP[outcome.kind]}`} aria-hidden>
         {outcome.chip}
@@ -62,7 +67,7 @@ export function BallRow({ ball, isNew, commentary = null }: { ball: BallDto; isN
 }
 
 /** The short summary at the end of an over (or innings): the server's score after its last ball. */
-export function OverEndRow({ ball }: { ball: BallDto }) {
+export function OverEndRow({ ball, summary = null }: { ball: BallDto; summary?: string | null }) {
   const s = ball.score;
   const inningsOver = s.status !== 'in_progress';
   return (
@@ -71,6 +76,8 @@ export function OverEndRow({ ball }: { ball: BallDto }) {
       <span className="tabular">
         {s.runs}/{s.wickets} <span className="text-muted">({s.overs}) · CRR</span> {s.runRate.toFixed(2)}
       </span>
+      {/* made by code from the sent scores; not AI, so not labelled as AI */}
+      {summary && <span className="tabular w-full text-[15px] text-muted" data-over-summary>{summary}</span>}
     </li>
   );
 }

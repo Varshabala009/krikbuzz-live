@@ -127,7 +127,7 @@ export function AskPanel({ matchId, session, onJump, isLoaded }: { matchId: stri
         </form>
         <div className="mt-2 flex flex-wrap gap-2" aria-label="Example questions">
           {EXAMPLES.map((q) => (
-            <button key={q} type="button" onClick={() => void ask(q)} disabled={busy} className="min-h-11 rounded-full border border-line px-3 text-base text-muted hover:text-primary">{q}</button>
+            <button key={q} type="button" onClick={() => void ask(q)} disabled={busy} className="min-h-11 rounded-full border border-line px-3 text-base text-muted transition-colors hover:border-accent/70 hover:bg-surface hover:text-primary active:bg-page">{q}</button>
           ))}
         </div>
         {listening && <p role="status" className="mt-2 text-base text-accent">Listening… say your question. Tap the microphone again to stop.</p>}
@@ -149,7 +149,7 @@ export function AskPanel({ matchId, session, onJump, isLoaded }: { matchId: stri
 export function AnswerCard({ exchange: { question, reply, id }, onJump, isLoaded, speaker }: { exchange: Exchange } & Jump & Voice) {
   const mine = speaker && id !== undefined && speaker.current === id ? speaker.state : 'idle';
   return (
-    <li className={`rounded-xl border bg-raised p-3 ${reply.kind === 'answer' ? 'border-line' : 'border-warning'}`}>
+    <li className={`rounded-xl border bg-raised p-3 transition-colors ${reply.kind === 'answer' ? 'border-line hover:border-muted/60' : 'border-warning'}`}>
       <p className="text-base text-muted">{question}</p>
       <p className="mt-1 text-base font-medium">{reply.answer}</p>
       {speaker && id !== undefined && (
@@ -177,7 +177,7 @@ export function AnswerCard({ exchange: { question, reply, id }, onJump, isLoaded
                 return (
                   <li key={e.seq}>
                     {loaded ? (
-                      <button type="button" onClick={() => onJump(e.seq)} className="flex min-h-11 w-full items-center gap-2 rounded-md px-1 text-left hover:bg-surface" aria-label={`Show ball ${e.label} in the feed: ${e.text}`}>
+                      <button type="button" onClick={() => onJump(e.seq)} className="flex min-h-11 w-full items-center gap-2 rounded-md px-1 text-left transition-colors hover:bg-surface active:bg-page" aria-label={`Show ball ${e.label} in the feed: ${e.text}`}>
                         {body}<ArrowDownRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                       </button>
                     ) : (

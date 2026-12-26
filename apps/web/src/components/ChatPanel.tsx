@@ -73,14 +73,14 @@ export function ChatPanel({ matchId, session, live, reloadKey, onSignIn }: Props
         ) : history.error && !history.data ? (
           <ErrorState title="Could not load chat" message={history.error} onRetry={history.reload} />
         ) : messages.length === 0 ? (
-          <EmptyState title="No messages yet">
-            Be the first to say something about the match. Every message is checked for abuse before anyone sees it{session ? '' : '; sign in below to post'}.
+          <EmptyState title="Be the first to talk about this over">
+            No messages yet. Every message is checked for abuse before anyone sees it{session ? '' : '; sign in below to post'}.
           </EmptyState>
         ) : (
           // a log, but not read aloud as it arrives: a busy chat would drown the score announcements
           <ol ref={list} role="log" aria-live="off" aria-labelledby={`${id}-chat`} className="divide-y divide-line">
             {messages.map((m) => (
-              <li key={m.id} className="px-3 py-2">
+              <li key={m.id} className="px-3 py-2 transition-colors hover:bg-surface">
                 <p className="text-[13px] text-muted">
                   <span className={`font-semibold ${m.userId === session?.user.id ? 'text-accent' : 'text-primary'}`}>{m.userId === session?.user.id ? 'You' : m.name}</span>
                   {' · '}<time dateTime={m.createdAt}>{time(m.createdAt)}</time>
@@ -110,10 +110,10 @@ export function ChatPanel({ matchId, session, live, reloadKey, onSignIn }: Props
           <p id={`${id}-status`} role="status" className={`mt-2 min-h-5 text-base ${status?.kind === 'error' ? 'text-error' : 'text-muted'}`}>{status?.text ?? ''}</p>
           <div className="mt-1 flex flex-wrap gap-2" aria-label="Quick messages">
             {PRESET_PHRASES.slice(0, 6).map((p) => (
-              <button key={p} type="button" disabled={busy} onClick={() => void send(p, false)} className="min-h-11 rounded-full border border-line px-3 text-base text-muted hover:text-primary">{p}</button>
+              <button key={p} type="button" disabled={busy} onClick={() => void send(p, false)} className="min-h-11 rounded-full border border-line px-3 text-base text-muted transition-colors hover:border-accent/70 hover:bg-surface hover:text-primary active:bg-page">{p}</button>
             ))}
             {PRESET_EMOJI.map((e) => (
-              <button key={e} type="button" disabled={busy} onClick={() => void send(e, false)} aria-label={`Send ${e}`} className="min-h-11 min-w-11 rounded-full border border-line text-lg">{e}</button>
+              <button key={e} type="button" disabled={busy} onClick={() => void send(e, false)} aria-label={`Send ${e}`} className="min-h-11 min-w-11 rounded-full border border-line text-lg transition-colors hover:border-accent/70 hover:bg-surface active:bg-page">{e}</button>
             ))}
           </div>
         </>

@@ -17,7 +17,7 @@ const IdParams = z.object({ id: matchIdParam });
 // since: a non-negative whole number; missing means 0
 const BallsQuery = z.object({ since: sinceParam.optional() });
 
-export async function matchRoutes(app: FastifyInstance, opts: { pool: Pool }): Promise<void> {
+export async function matchRoutes(app: FastifyInstance, opts: { pool: Pool; watching?: (matchId: string) => number | null }): Promise<void> {
   const { pool } = opts;
 
   app.get('/api/matches', async () => matchesResponse(await listMatches(pool)));
@@ -27,7 +27,9 @@ export async function matchRoutes(app: FastifyInstance, opts: { pool: Pool }): P
     if (!params.success) return sendError(reply, 404, 'MATCH_NOT_FOUND', 'no such match');
     const snapshot = await getSnapshot(pool, params.data.id);
     if (!snapshot) return sendError(reply, 404, 'MATCH_NOT_FOUND', `no match with id ${params.data.id}`);
-    return snapshot;
+    // a real count of open connections, read now; left out when the hub is not running
+    const watching = opts.watching?.(params.data.id) ?? null;
+    return watching === null ? snapshot : { ...snapshot, watching };
   });
 
   app.get('/api/matches/:id/balls', async (request, reply) => {

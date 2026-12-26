@@ -35,6 +35,8 @@ export interface AppOptions {
   onChat?: (matchId: string, message: ChatMessageDto) => void;
   /** tests shorten the moderation timeouts; default 3 s per provider, 5 s in all */
   moderationTiming?: { perProviderMs: number; totalMs: number };
+  /** open WebSocket connections to a match, for the snapshot's optional `watching`; absent: not sent */
+  watching?: (matchId: string) => number | null;
 }
 
 // Building the app is separate from listening so tests can use inject() without a port.
@@ -49,7 +51,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   // health never touches the database, so it answers even when the database is down
   await app.register(healthRoutes);
   const { pool, auth } = options;
-  if (pool) await app.register(matchRoutes, { pool });
+  if (pool) await app.register(matchRoutes, { pool, ...(options.watching ? { watching: options.watching } : {}) });
   if (pool && auth) {
     const limits = { ...DEFAULT_LIMITS, ...auth.limits };
     const now = auth.now ? { now: auth.now } : {};

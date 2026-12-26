@@ -108,6 +108,8 @@ export async function startServer(
   });
   // the hub is created after the app; chat reaches it through this once it exists
   let publishChat: ((matchId: string, message: ChatMessageDto) => void) | null = null;
+  // and the snapshot's "watching" count reads the hub's open connections the same way
+  let countWatching: ((matchId: string) => number) | null = null;
   const app = await buildApp({
     logger: options.logger ?? false,
     pool,
@@ -116,6 +118,7 @@ export async function startServer(
     trustProxy: env.TRUST_PROXY,
     ai,
     onChat: (matchId, message) => publishChat?.(matchId, message),
+    watching: (matchId) => countWatching?.(matchId) ?? null,
     webRoot: options.webRoot === undefined ? webRootIfBuilt() : options.webRoot,
   });
   log = (message) => app.log.warn(message);
@@ -133,6 +136,7 @@ export async function startServer(
   // a DbSink listener runs after each commit, so a ball is never broadcast before it is stored
   sink.onBall((ball) => hub.publish(DEMO_MATCH_ID, ball));
   publishChat = (matchId, message) => hub.publishExtra(matchId, { type: "chat", ...message });
+  countWatching = (matchId) => hub.clientCount(matchId);
 
   // commentary is written after the ball is stored and sent: this listener only queues it
   // lines written in advance (npm run commentary:precompute); with none, everything works as before

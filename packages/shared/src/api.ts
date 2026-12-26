@@ -88,6 +88,8 @@ export interface SnapshotDto extends MatchDto {
   score: ScoreDto | null;
   /** optional addition for our own app; null before the first ball */
   live?: LiveDto | null;
+  /** optional, our own app: open WebSocket connections to this match right now (every tab counts) */
+  watching?: number;
 }
 
 /** GET /api/matches/:id/balls */

@@ -12,6 +12,7 @@ import { ErrorState, Skeleton } from '../components/States.js';
 import { Tabs } from '../components/Tabs.js';
 import type { TabDef } from '../components/Tabs.js';
 import { useMatchFeed } from '../hooks/useMatchFeed.js';
+import { useWatching } from '../hooks/useWatching.js';
 import { liveFor } from '../lib/live.js';
 import type { Session } from '../lib/session.js';
 
@@ -43,6 +44,7 @@ function overKeyOf(ball: BallDto | undefined): string {
 export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; session: Session | null; onSignIn: () => void }) {
   const { view, announcement, animateSeq, lines, live: liveRaw, chat, chatKey, retry } = useMatchFeed(matchId);
   const { feed } = view;
+  const watching = useWatching(matchId);
   const [tab, setTab] = useState<TabKey>('feed');
   const [side, setSide] = useState<SideKey>('chat');
   const overKey = overKeyOf(feed.balls.at(-1));
@@ -82,7 +84,7 @@ export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; s
     <>
       {/* phone: the scoreboard and the tabs stick together at the top, so nothing covers the score */}
       <header className="sticky top-0 z-10 shadow-lg shadow-page">
-        <ScoreHeader title={TITLE} score={feed.score} balls={feed.balls} live={live} newestSeq={animateSeq} connection={view.connection} confirmedAt={view.confirmedAt} offline={view.offline} />
+        <ScoreHeader title={TITLE} score={feed.score} balls={feed.balls} live={live} newestSeq={animateSeq} connection={view.connection} confirmedAt={view.confirmedAt} offline={view.offline} watching={watching} />
         <nav aria-label="Match sections" className="border-b border-line bg-surface lg:hidden">
           <Tabs tabs={TABS} active={tab} onChange={setTab} idPrefix="top" />
         </nav>
