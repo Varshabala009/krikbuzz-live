@@ -4,6 +4,8 @@
  * Kept free of React so the state handling can be tested with fakes.
  */
 
+import { claimSpeech, releaseSpeech } from './speechBus.js';
+
 /** The small part of the Web Speech recognition API that is used (not in TypeScript's DOM types). */
 export interface RecognitionLike {
   lang: string;
@@ -156,6 +158,8 @@ export class Speaker {
   private set(state: SpeakState, id: string | null) {
     this.state = state;
     this.current = id;
+    // voice commentary keeps quiet while an Ask answer is being read (or paused mid-answer)
+    if (state === 'idle') releaseSpeech('ask'); else claimSpeech('ask');
     this.onChange();
   }
 }

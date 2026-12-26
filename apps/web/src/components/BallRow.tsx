@@ -2,6 +2,8 @@ import type { BallDto, CommentaryDto } from '@krikbuzz/shared';
 import { describeBall, labelOf, outcomeOf, resultWords } from '../lib/ballText.js';
 import type { OutcomeKind } from '../lib/ballText.js';
 import { eventOf } from '../lib/overView.js';
+import type { Hype } from '../lib/hype.js';
+import { Zap } from 'lucide-react';
 
 export const CHIP: Record<OutcomeKind, string> = {
   wicket: 'bg-wicket text-on-accent',
@@ -27,7 +29,7 @@ const PLAIN_HOVER = 'hover:bg-raised/70';
  * Fours, sixes and wickets are event cards. Only fallback lines are marked ("Auto"); the feed
  * header says once that the rest is AI commentary. The meaning is always in words too.
  */
-export function BallRow({ ball, isNew, commentary = null }: { ball: BallDto; isNew: boolean; commentary?: CommentaryDto | null }) {
+export function BallRow({ ball, isNew, commentary = null, hype = null }: { ball: BallDto; isNew: boolean; commentary?: CommentaryDto | null; hype?: Hype | null }) {
   const outcome = outcomeOf(ball);
   const event = eventOf(ball);
   const card = event ? CARD[event] : null;
@@ -60,6 +62,12 @@ export function BallRow({ ball, isNew, commentary = null }: { ball: BallDto; isN
         ) : (
           // the line comes a moment after the ball; until then, the plain result
           <p className="text-base" aria-hidden>{resultWords(ball)}</p>
+        )}
+        {/* written by code from the sent scores, under the ball's own line; not AI, so no AI label */}
+        {hype && (
+          <p className="mt-1 flex items-center gap-1.5 text-[15px] font-bold text-accent" data-hype={hype.kind}>
+            <Zap className="h-4 w-4 shrink-0 fill-current" aria-hidden />{hype.text}
+          </p>
         )}
       </div>
     </li>

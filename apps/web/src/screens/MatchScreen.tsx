@@ -14,6 +14,8 @@ import type { TabDef } from '../components/Tabs.js';
 import { useMatchFeed } from '../hooks/useMatchFeed.js';
 import { useWatching } from '../hooks/useWatching.js';
 import { LiveReactions } from '../components/LiveReactions.js';
+import { VoiceToggle } from '../components/VoiceToggle.js';
+import { useVoiceCommentary } from '../hooks/useVoiceCommentary.js';
 import { eventOf } from '../lib/overView.js';
 
 /** the seq of a four, six or wicket that just arrived live (never a replayed one), else null */
@@ -52,6 +54,7 @@ export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; s
   const { view, announcement, animateSeq, lines, live: liveRaw, chat, chatKey, retry, reactions } = useMatchFeed(matchId);
   const { feed } = view;
   const watching = useWatching(matchId);
+  const voice = useVoiceCommentary(feed.balls, animateSeq, view.connection);
   const [tab, setTab] = useState<TabKey>('feed');
   const [side, setSide] = useState<SideKey>('chat');
   const overKey = overKeyOf(feed.balls.at(-1));
@@ -91,7 +94,7 @@ export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; s
     <>
       {/* phone: the scoreboard and the tabs stick together at the top, so nothing covers the score */}
       <header className="sticky top-0 z-10 shadow-lg shadow-page">
-        <ScoreHeader title={TITLE} score={feed.score} balls={feed.balls} live={live} newestSeq={animateSeq} connection={view.connection} confirmedAt={view.confirmedAt} offline={view.offline} watching={watching} />
+        <ScoreHeader title={TITLE} score={feed.score} balls={feed.balls} live={live} newestSeq={animateSeq} connection={view.connection} confirmedAt={view.confirmedAt} offline={view.offline} watching={watching} voiceControl={<VoiceToggle enabled={voice.enabled} unavailable={voice.unavailable} onToggle={voice.toggle} />} />
         <nav aria-label="Match sections" className="border-b border-line bg-surface lg:hidden">
           <Tabs tabs={TABS} active={tab} onChange={setTab} idPrefix="top" />
         </nav>

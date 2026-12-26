@@ -6,6 +6,7 @@ import { api, ApiError } from '../lib/api.js';
 import type { Session } from '../lib/session.js';
 import { listenOnce, recognitionCtor, Speaker, UNSUPPORTED_MESSAGE, VOICE_MESSAGES } from '../lib/voice.js';
 import type { HeardResult } from '../lib/voice.js';
+import { claimSpeech, releaseSpeech } from '../lib/speechBus.js';
 
 export const MAX_QUESTION = 300;
 // three questions the app really answers from the stored balls (checked against the server)
@@ -46,7 +47,7 @@ export function AskPanel({ matchId, session, onJump, isLoaded }: { matchId: stri
   const counter = useRef(0);
 
   // leaving Ask (this panel unmounts) stops listening and any answer being read
-  useEffect(() => () => { stopListening.current?.(); speaker.current?.stop(); }, []);
+  useEffect(() => () => { stopListening.current?.(); speaker.current?.stop(); releaseSpeech('mic'); }, []);
 
   async function ask(text: string, spoken = false) {
     const q = text.trim();
@@ -84,11 +85,13 @@ export function AskPanel({ matchId, session, onJump, isLoaded }: { matchId: stri
     setVoiceNote(null);
     setError(null);
     setListening(true);
+    claimSpeech('mic'); // voice commentary stops while the mic listens
     stopListening.current = listenOnce(Ctor, {
       onPartial: (text) => setQuestion(text.slice(0, MAX_QUESTION)),
       onDone: (result: HeardResult) => {
         stopListening.current = null;
         setListening(false);
+        releaseSpeech('mic');
         if (result.kind === 'heard') {
           const heard = result.text.slice(0, MAX_QUESTION);
           setQuestion(heard);

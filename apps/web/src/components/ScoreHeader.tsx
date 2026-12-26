@@ -3,6 +3,7 @@ import { resultText, scoreLine } from '../lib/ballText.js';
 import type { Connection } from '../lib/feedClient.js';
 import { currentBowler, eventOf, teamsOf } from '../lib/overView.js';
 import { Users } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { watchingText } from '../lib/watching.js';
 import { StatusBadge } from './StatusBadge.js';
 import { OverChips } from './ThisOver.js';
@@ -21,6 +22,8 @@ interface Props {
   offline: boolean;
   /** the server's count of open connections to this match, or null before the first read */
   watching?: number | null;
+  /** the commentary voice button, shown beside the connection status */
+  voiceControl?: ReactNode;
 }
 
 const FLASH = { wicket: 'flash-wicket', six: 'flash-boundary', four: 'flash-boundary' } as const;
@@ -31,7 +34,7 @@ export const MOMENT = { wicket: { text: 'OUT', cls: 'bg-wicket' }, six: { text: 
  * The scoreboard, in four rows: who and what state; the score; who is in; this over. Every value
  * is the server's, after the latest ball. The heaviest element on screen, never covered.
  */
-export function ScoreHeader({ title, score, balls, live, newestSeq, connection, confirmedAt, offline, watching = null }: Props) {
+export function ScoreHeader({ title, score, balls, live, newestSeq, connection, confirmedAt, offline, watching = null, voiceControl = null }: Props) {
   const watchers = watchingText(watching);
   const teams = teamsOf(title);
   const last = balls.at(-1);
@@ -55,6 +58,7 @@ export function ScoreHeader({ title, score, balls, live, newestSeq, connection, 
           <span className="tabular inline-flex min-w-[11ch] items-center justify-end gap-1 whitespace-nowrap text-[13px] text-muted" title="Open connections to this match right now, from the server (each open tab counts)">
             {watchers && <><Users className="h-4 w-4" aria-hidden />{watchers}</>}
           </span>
+          {voiceControl}
           <StatusBadge connection={connection} overs={score?.overs ?? null} confirmedAt={confirmedAt} offline={offline} />
         </div>
 
