@@ -104,7 +104,8 @@ export type WsMessage =
   | { type: 'hello'; latestSeq: number; oldestSeq: number | null; cycle: number | null }
   | { type: 'gap'; oldestSeq: number }
   | { type: 'hb'; seq: number }
-  | { type: 'commentary'; seq: number; text: string; source: 'ai' | 'template' };
+  | { type: 'commentary'; seq: number; text: string; source: 'ai' | 'template' }
+  | ({ type: 'chat' } & ChatMessageDto);
 
 /** GET /api/matches/:id/predictions/open. `over` in API numbering. */
 export interface OpenOversDto {
@@ -156,3 +157,18 @@ export interface AskResponseDto {
 }
 
 export type CommentaryDto = NonNullable<BallDto['commentary']>;
+
+/** One stored chat message: only messages that passed moderation are ever stored or sent. */
+export interface ChatMessageDto {
+  id: number;
+  userId: number;
+  name: string;
+  text: string;
+  /** ISO 8601 */
+  createdAt: string;
+}
+
+/** GET /api/matches/:id/chat: the last 50, oldest first. */
+export interface ChatHistoryDto {
+  messages: ChatMessageDto[];
+}

@@ -4,6 +4,8 @@ import type { Ai } from "./ai/adapter.js";
 import { Ai as AiClient } from "./ai/adapter.js";
 import { askRoutes } from "./api/ask.js";
 import { authRoutes } from "./api/auth.js";
+import { chatRoutes } from "./api/chat.js";
+import type { ChatMessageDto } from "@krikbuzz/shared";
 import { registerErrorHandlers } from "./api/errors.js";
 import { healthRoutes } from "./api/health.js";
 import { matchRoutes } from "./api/matches.js";
@@ -29,6 +31,10 @@ export interface AppOptions {
   webRoot?: string | null;
   /** the LLM adapter for Ask (and later moderation); default: none, so code-only answers */
   ai?: Ai;
+  /** called after a chat message is stored, to send it to the sockets; default: nobody */
+  onChat?: (matchId: string, message: ChatMessageDto) => void;
+  /** tests shorten the moderation timeouts; default 3 s per provider, 5 s in all */
+  moderationTiming?: { perProviderMs: number; totalMs: number };
 }
 
 // Building the app is separate from listening so tests can use inject() without a port.
@@ -51,6 +57,10 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     await app.register(predictionRoutes, { pool, secret: auth.secret, ...now });
     const ai = options.ai ?? new AiClient({ providers: [], usage: async () => 0, hourlyCap: { commentary: 0, ask: 0, moderation: 0 } });
     await app.register(askRoutes, { pool, secret: auth.secret, ai, ...now });
+    await app.register(chatRoutes, {
+      pool, secret: auth.secret, ai, onChat: options.onChat ?? (() => undefined),
+      ...(options.moderationTiming ? { moderationTiming: options.moderationTiming } : {}), ...now,
+    });
     await app.register(simulateRoutes, { pool, secret: auth.secret, limits, simulatorFor: options.simulatorFor ?? (() => null), ...now });
   }
   if (webRoot) await app.register(webAppRoutes, { root: webRoot });

@@ -222,6 +222,36 @@ Update this file after every meaningful implementation change.
     - smoke test of the built server with no AI key at 500 ms a ball: the plain socket got only `ball` (11); the extras socket got `hello`, 11 `ball` and 11 `commentary`; `/balls` had a line on 11 of 11; Ask answered the score, the top scorer and the last over, and refused "Who will win?" and "tell me a joke".
   - **Not done or not verified:** AI lines against a real provider (no key); innings summary; a `/status` page showing AI usage.
 
+- **U8 fan chat with moderation, and its panel (Sat 26 Dec 2026).**
+  - **API** (`apps/server/src/api/chat.ts`, `db/queries/chat.ts`):
+    - `POST /api/matches/:id/chat {text}` with a fan token returns 201 `{message: {id, userId, name, text, createdAt}}`;
+    - errors: 400 `INVALID_MESSAGE` (1 to 280 characters after trimming); 401; 404; 422 `MESSAGE_BLOCKED`; 429 `RATE_LIMITED`; 503 `MODERATION_UNAVAILABLE`;
+    - `GET /api/matches/:id/chat` (public) returns the last 50, oldest first;
+    - stored in the current cycle (latest ball, else `sim_state`, else 1); sent as `{type: "chat", ...message}` to `extras=1` sockets only;
+    - the text is never logged: only the user id, the length and the verdict.
+  - **Limit:** 5 per 10 s per user. The limiter runs before moderation, so every attempt counts, including blocked ones and 503s.
+  - **Moderation** (`ai/wordlist.ts`, `ai/moderation.ts`):
+    - the word list covers English and Hindi and Tamil in English letters. Matching happens after lower-casing, mapping look-alikes (`0` to o, `@` to a, `!` to i inside a word), collapsing repeated letters and joining spaced letters. Threat patterns are matched before collapsing;
+    - then the model, then the backup (the AI adapter's provider order), 3 s each and 5 s in all;
+    - preset phrases and emoji (shared `chat.ts`) need no model call;
+    - no usable verdict (no key, timeouts, a malformed reply) means 503, unless the text is a preset or emoji. Nothing unchecked is ever stored or sent;
+    - clean-word checks are in the tests ("assess", "Scunthorpe", "laudable", "chhod do", "killing it").
+  - **Web:** a Chat tab with history plus live messages (merged by id; history reloads after each reconnect, since live chat is not replayed); a guest can read; the box keeps the draft on 422, 429 and 503 and says why; preset phrase and emoji buttons; `role="log"` with `aria-live="off"`, so a busy chat does not drown out score announcements. The send result goes to a status line.
+  - **Tests:** shared `chat.test.ts` (3); server `test/ai/moderation.test.ts` (31: English, disguised, Hindi, Tamil, mixed, threats, clean text, the provider order, the outage, malformed verdicts) and `chat.test.ts` (12: 201 and broadcast, 401, four 422 languages, 422 from the model, `[201, 201, 422, 422, 201, 429]`, the outage 503 with presets still passing, no AI, 400, history); web `chat.test.tsx` (5).
+  - **Also:** the ingest test that plays a whole match got the CPU-heavy timeout. It hit the 5 s default once, after the suite grew. The code it tests did not change.
+  - **Checks run:**
+    - `npm test` twice: shared 118, server 362, web 53, all passed;
+    - typecheck and build exit 0;
+    - smoke test of the built server with no AI key:
+      - "What a shot!" and the emoji were 201;
+      - "nice batting" was 503;
+      - "abe chutiya" was 422;
+      - "Howzat!" was 201;
+      - the 6th attempt was 429;
+      - the extras socket got exactly the three sent messages and the plain socket none;
+      - the history matched.
+  - **Not verified:** moderation by a real model (no key is set). **Without a key, only presets and emoji can be sent**, as design-spec §7 requires.
+
 ## In Progress
 
 - Nothing.

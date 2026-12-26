@@ -44,6 +44,8 @@ export async function authApp(db: TestDatabase, opts: {
   trustProxy?: false | number;
   logger?: AppOptions['logger'];
   ai?: AppOptions['ai'];
+  onChat?: AppOptions['onChat'];
+  moderationTiming?: AppOptions['moderationTiming'];
 } = {}): Promise<AuthTestApp> {
   const app = await buildApp({
     pool: db.pool,
@@ -52,6 +54,8 @@ export async function authApp(db: TestDatabase, opts: {
     ...(opts.trustProxy !== undefined ? { trustProxy: opts.trustProxy } : {}),
     ...(opts.logger !== undefined ? { logger: opts.logger } : {}),
     ...(opts.ai ? { ai: opts.ai } : {}),
+    ...(opts.onChat ? { onChat: opts.onChat } : {}),
+    ...(opts.moderationTiming ? { moderationTiming: opts.moderationTiming } : {}),
   });
   return {
     db,

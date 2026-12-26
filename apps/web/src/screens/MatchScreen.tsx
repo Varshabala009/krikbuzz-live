@@ -1,5 +1,6 @@
 import type { BallDto } from '@krikbuzz/shared';
-import { ListOrdered, MessageCircleQuestion, Target, Trophy } from 'lucide-react';
+import { ListOrdered, MessageCircleQuestion, MessagesSquare, Target, Trophy } from 'lucide-react';
+import { ChatPanel } from '../components/ChatPanel.js';
 import { AskPanel } from '../components/AskPanel.js';
 import { useState } from 'react';
 import { Feed } from '../components/Feed.js';
@@ -14,14 +15,15 @@ import type { Session } from '../lib/session.js';
 
 const TITLE = 'Coastal Comets vs Highland Hawks';
 
-type TabKey = 'feed' | 'predict' | 'leaderboard' | 'ask';
+type TabKey = 'feed' | 'predict' | 'chat' | 'ask' | 'leaderboard';
 type SideKey = Exclude<TabKey, 'feed'>;
 
 const TABS: readonly TabDef<TabKey>[] = [
   { key: 'feed', label: 'Balls', icon: ListOrdered, mobileOnly: true },
   { key: 'predict', label: 'Predict', icon: Target },
-  { key: 'leaderboard', label: 'Leaderboard', icon: Trophy },
+  { key: 'chat', label: 'Chat', icon: MessagesSquare },
   { key: 'ask', label: 'Ask', icon: MessageCircleQuestion },
+  { key: 'leaderboard', label: 'Board', icon: Trophy },
 ];
 const SIDE_TABS = TABS.filter((t): t is TabDef<SideKey> => t.key !== 'feed');
 
@@ -36,7 +38,7 @@ function overKeyOf(ball: BallDto | undefined): string {
 }
 
 export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; session: Session | null; onSignIn: () => void }) {
-  const { view, announcement, newestSeq, lines, retry } = useMatchFeed(matchId);
+  const { view, announcement, newestSeq, lines, chat, chatKey, retry } = useMatchFeed(matchId);
   const { feed } = view;
   const [tab, setTab] = useState<TabKey>('feed');
   // on a wide screen the feed is always on the left, so the right column shows the other tabs
@@ -62,6 +64,7 @@ export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; s
           </div>
           <div id={`panel-${side}`} role="tabpanel" aria-label={SIDE_TABS.find((t) => t.key === side)?.label ?? side}>
             {side === 'predict' && <PredictPanel matchId={matchId} session={session} overKey={overKey} balls={feed.balls} onSignIn={onSignIn} />}
+            {side === 'chat' && <ChatPanel matchId={matchId} session={session} live={chat} reloadKey={chatKey} onSignIn={onSignIn} />}
             {side === 'ask' && <AskPanel matchId={matchId} session={session} />}
             {side === 'leaderboard' && <LeaderboardPanel matchId={matchId} overKey={overKey} myUserId={session?.user.id ?? null} />}
           </div>

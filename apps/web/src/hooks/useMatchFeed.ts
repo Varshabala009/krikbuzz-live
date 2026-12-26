@@ -1,6 +1,7 @@
-import type { BallsPage, SnapshotDto } from '@krikbuzz/shared';
+import type { BallsPage, ChatMessageDto, SnapshotDto } from '@krikbuzz/shared';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { announcementFor } from '../lib/announce.js';
+import { MAX_CHAT_SHOWN, parseChat } from '../lib/chat.js';
 import { addLine, parseCommentary } from '../lib/commentary.js';
 import type { CommentaryLines } from '../lib/commentary.js';
 import { api } from '../lib/api.js';
@@ -39,6 +40,9 @@ export function useMatchFeed(matchId: string) {
   const [newestSeq, setNewestSeq] = useState(0);
   // commentary arrives after its ball, as its own message; replayed balls already carry theirs
   const [lines, setLines] = useState<CommentaryLines>(() => new Map());
+  const [chat, setChat] = useState<readonly ChatMessageDto[]>([]);
+  // counts live connections: chat history reloads after each reconnect (live chat is not replayed)
+  const [liveCount, setLiveCount] = useState(0);
 
   const client = useMemo(() => {
     const deps: FeedDeps = {
@@ -57,6 +61,8 @@ export function useMatchFeed(matchId: string) {
       onOther: (message) => {
         const line = parseCommentary(message);
         if (line) setLines((prev) => addLine(prev, line.seq, { text: line.text, source: line.source }));
+        const chatMessage = parseChat(message);
+        if (chatMessage) setChat((prev) => [...prev, chatMessage].slice(-MAX_CHAT_SHOWN));
       },
     };
     return new FeedClient(deps);
@@ -88,8 +94,9 @@ export function useMatchFeed(matchId: string) {
     const words = CONNECTION_WORDS[view.connection];
     // "Live again" only after a real loss, not on the first connect
     if (words && !(view.connection === 'live' && (lastConnection === 'connecting' || lastConnection === 'catching_up'))) setAnnouncement(words);
+    if (view.connection === 'live') setLiveCount((n) => n + 1);
     setLastConnection(view.connection);
   }, [view.connection, lastConnection]);
 
-  return { view, announcement, newestSeq, lines, retry: () => void client.start() };
+  return { view, announcement, newestSeq, lines, chat, chatKey: String(liveCount), retry: () => void client.start() };
 }

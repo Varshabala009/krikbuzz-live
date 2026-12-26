@@ -440,3 +440,31 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - with a real `GEMINI_API_KEY`: AI lines appear tagged `AI`, and a wrong line falls back to `template`;
 - the refusal wording;
 - the Ask panel with a screen reader (answers are a polite live region).
+
+## U8 fan chat and moderation (Sat 26 Dec 2026)
+
+**What the AI generated:**
+- shared `chat.ts`;
+- server `ai/wordlist.ts`, `ai/moderation.ts`, `api/chat.ts` and `db/queries/chat.ts`, wired into `app.ts` and `start.ts`;
+- web `lib/chat.ts`, `components/ChatPanel.tsx`, and live chat in `useMatchFeed`;
+- the tests listed in the tracker.
+
+**Decisions the AI made, for the author to check**
+- **The word list itself.** The Hindi and Tamil entries are the AI's, and a native speaker should review them. Words that collapse onto clean ones were left to the model rather than risk blocking clean text: `koothi` onto `kothi` (a house), and `lauda` as a prefix onto "laudable" (it is kept as a whole word only). The religious term "Sunni" is not listed at all.
+- **Presets skip the model.** They are fixed, harmless text, so this saves quota. Every other message gets a model check.
+- **The 429 counts every attempt**, because the limiter runs before validation and moderation. That is stricter than "attempts that reach moderation".
+- **Chat GET is public**, so guests can read. Only writing needs a token.
+- **The chat log is not a live region.** Read aloud, it would drown out the wicket and over announcements.
+- **The "Leaderboard" tab label became "Board"**, so five tabs fit on a phone's bottom bar. The panel's heading is unchanged.
+
+**What the AI got wrong, and how it was caught:**
+- collapsing repeated letters turned "kill" into "kil", so the threat patterns never matched. A moderation test caught it, and the patterns now run on the text before collapsing;
+- `!` mapped to `i` turned "f u c k!" into "fuc ki". The same test caught it; the mapping now applies only when a letter follows;
+- the first word list had false positives: `lauda` on "laudable", plus "Sunni" and "kothi". These were found by reading the list back, before any test was written.
+
+**Tests (run Sat 26 Dec 2026):** `npm test` twice: shared 118, server 362, web 53, all passed. Typecheck and build exit 0.
+
+**For the author to check by hand:**
+- the word list;
+- with a real key: free text is sent, and abuse the list misses is 422;
+- the chat tab on a phone, and with a screen reader.

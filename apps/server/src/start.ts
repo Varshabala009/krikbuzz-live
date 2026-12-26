@@ -5,6 +5,7 @@ import { CommentaryWorker } from "./ai/commentaryWorker.js";
 import { providersFromEnv } from "./ai/providers.js";
 import { dbUsageCounter } from "./ai/usage.js";
 import { buildApp } from "./app.js";
+import type { ChatMessageDto } from "@krikbuzz/shared";
 import { loadMigrations, migrate } from "./db/migrate.js";
 import { createPoolFromConfig, pgConfigFromEnv } from "./db/pool.js";
 import type { Pool } from "./db/pool.js";
@@ -87,6 +88,8 @@ export async function startServer(
     hourlyCap: { commentary: env.AI_COMMENTARY_PER_HOUR, ask: env.AI_ASK_PER_HOUR, moderation: env.AI_MODERATION_PER_HOUR },
     log: (message) => log?.(message),
   });
+  // the hub is created after the app; chat reaches it through this once it exists
+  let publishChat: ((matchId: string, message: ChatMessageDto) => void) | null = null;
   const app = await buildApp({
     logger: options.logger ?? false,
     pool,
@@ -94,6 +97,7 @@ export async function startServer(
     simulatorFor: (matchId) => (matchId === DEMO_MATCH_ID ? simulator : null),
     trustProxy: env.TRUST_PROXY,
     ai,
+    onChat: (matchId, message) => publishChat?.(matchId, message),
     webRoot: options.webRoot === undefined ? webRootIfBuilt() : options.webRoot,
   });
   log = (message) => app.log.warn(message);
@@ -109,6 +113,7 @@ export async function startServer(
   });
   // a DbSink listener runs after each commit, so a ball is never broadcast before it is stored
   sink.onBall((ball) => hub.publish(DEMO_MATCH_ID, ball));
+  publishChat = (matchId, message) => hub.publishExtra(matchId, { type: "chat", ...message });
 
   // commentary is written after the ball is stored and sent: this listener only queues it
   const commentary = new CommentaryWorker({

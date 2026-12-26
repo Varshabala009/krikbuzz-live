@@ -174,7 +174,7 @@ describeDb('ball ingest', () => {
     expect((await overRow(db.pool, 1, 2, 0))?.status).toBe('locked');
   });
 
-  it("match end voids the finished cycle's open rows; the next cycle's rows are untouched until it starts", async () => {
+  it("match end voids the finished cycle's open rows; the next cycle's rows are untouched until it starts", { timeout: CPU_HEAVY_TEST_TIMEOUT_MS }, async () => {
     const script = generateScript(11);
     const lastIdx = script.entries.length - 1;
     const last = script.entries[lastIdx];
