@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore, useRef } from 'reac
 import { announcementFor } from '../lib/announce.js';
 import { MAX_CHAT_SHOWN, parseChat } from '../lib/chat.js';
 import { addLine, parseCommentary } from '../lib/commentary.js';
+import { parseReactions } from '../lib/reactions.js';
 import type { CommentaryLines } from '../lib/commentary.js';
 import { api } from '../lib/api.js';
 import { FeedClient } from '../lib/feedClient.js';
@@ -50,6 +51,8 @@ export function useMatchFeed(matchId: string) {
   const [live, setLive] = useState<LiveDto | null>(null);
   // counts live connections: chat history reloads after each reconnect (live chat is not replayed)
   const [liveCount, setLiveCount] = useState(0);
+  // the latest reaction totals (extras only; never stored, never replayed)
+  const [reactions, setReactions] = useState<{ id: number; counts: Record<string, unknown> } | null>(null);
 
   const client = useMemo(() => {
     const deps: FeedDeps = {
@@ -75,6 +78,9 @@ export function useMatchFeed(matchId: string) {
         if (line) setLines((prev) => addLine(prev, line.seq, { text: line.text, source: line.source, ...(line.writtenLive ? { writtenLive: true as const } : {}) }));
         const totals = parseLive(message);
         if (totals) setLive((prev) => (prev && prev.seq > totals.seq ? prev : totals));
+        // reactions are not chat: kept apart, never stored or replayed
+        const reactionCounts = parseReactions(message);
+        if (reactionCounts) setReactions((prev) => ({ id: (prev?.id ?? 0) + 1, counts: reactionCounts }));
         const chatMessage = parseChat(message);
         if (chatMessage) setChat((prev) => [...prev, chatMessage].slice(-MAX_CHAT_SHOWN));
       },
@@ -113,5 +119,5 @@ export function useMatchFeed(matchId: string) {
     setLastConnection(view.connection);
   }, [view.connection, lastConnection]);
 
-  return { view, announcement, newestSeq, animateSeq, lines, live, chat, chatKey: String(liveCount), retry: () => void client.start() };
+  return { view, announcement, newestSeq, animateSeq, lines, live, chat, reactions, chatKey: String(liveCount), retry: () => void client.start() };
 }

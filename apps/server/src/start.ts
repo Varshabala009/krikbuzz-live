@@ -23,6 +23,10 @@ import { scoreOverPredictions } from "./services/predictions.js";
 import { loadSimConfig, randomSeed, Simulator } from "./sim/index.js";
 import { attachWebSocket } from "./ws/attach.js";
 import { Hub } from "./ws/hub.js";
+import { ReactionTally } from "./reactions/tally.js";
+
+/** a socket with more than this queued gets no reaction totals (balls still go up to the hub's 1 MB) */
+const REACTION_DROP_ABOVE_BYTES = 16_384;
 import { liveAt } from "./services/live.js";
 import type { HubOptions } from "./ws/hub.js";
 import { pgReplayStore } from "./ws/store.js";
@@ -110,6 +114,8 @@ export async function startServer(
   let publishChat: ((matchId: string, message: ChatMessageDto) => void) | null = null;
   // and the snapshot's "watching" count reads the hub's open connections the same way
   let countWatching: ((matchId: string) => number) | null = null;
+  // reactions are added up in memory and sent once a second to extras sockets only
+  let reactions: ReactionTally | null = null;
   const app = await buildApp({
     logger: options.logger ?? false,
     pool,
@@ -119,6 +125,7 @@ export async function startServer(
     ai,
     onChat: (matchId, message) => publishChat?.(matchId, message),
     watching: (matchId) => countWatching?.(matchId) ?? null,
+    reactions: { isLiveMatch: (matchId) => matchId === DEMO_MATCH_ID, onReactions: (matchId, counts) => reactions?.add(matchId, counts) },
     webRoot: options.webRoot === undefined ? webRootIfBuilt() : options.webRoot,
   });
   log = (message) => app.log.warn(message);
@@ -137,6 +144,8 @@ export async function startServer(
   sink.onBall((ball) => hub.publish(DEMO_MATCH_ID, ball));
   publishChat = (matchId, message) => hub.publishExtra(matchId, { type: "chat", ...message });
   countWatching = (matchId) => hub.clientCount(matchId);
+  reactions = new ReactionTally((matchId, message) => hub.publishExtra(matchId, { ...message }, { dropAboveBytes: REACTION_DROP_ABOVE_BYTES }));
+  reactions.start();
 
   // commentary is written after the ball is stored and sent: this listener only queues it
   // lines written in advance (npm run commentary:precompute); with none, everything works as before
@@ -207,6 +216,7 @@ export async function startServer(
       await simulator?.stop();
       await retention.stop();
       await commentary.idle();
+      reactions?.stop();
       await hub.close();
       await app.close();
       await pool.end();

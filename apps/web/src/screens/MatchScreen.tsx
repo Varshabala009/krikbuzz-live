@@ -13,6 +13,13 @@ import { Tabs } from '../components/Tabs.js';
 import type { TabDef } from '../components/Tabs.js';
 import { useMatchFeed } from '../hooks/useMatchFeed.js';
 import { useWatching } from '../hooks/useWatching.js';
+import { LiveReactions } from '../components/LiveReactions.js';
+import { eventOf } from '../lib/overView.js';
+
+/** the seq of a four, six or wicket that just arrived live (never a replayed one), else null */
+export function highlightKeyFor(last: { seq: number } & Parameters<typeof eventOf>[0] | undefined, animateSeq: number): number | null {
+  return last && last.seq === animateSeq && eventOf(last) ? last.seq : null;
+}
 import { liveFor } from '../lib/live.js';
 import type { Session } from '../lib/session.js';
 
@@ -42,7 +49,7 @@ function overKeyOf(ball: BallDto | undefined): string {
 }
 
 export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; session: Session | null; onSignIn: () => void }) {
-  const { view, announcement, animateSeq, lines, live: liveRaw, chat, chatKey, retry } = useMatchFeed(matchId);
+  const { view, announcement, animateSeq, lines, live: liveRaw, chat, chatKey, retry, reactions } = useMatchFeed(matchId);
   const { feed } = view;
   const watching = useWatching(matchId);
   const [tab, setTab] = useState<TabKey>('feed');
@@ -92,7 +99,7 @@ export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; s
       </header>
       {/* polite: wickets, boundaries, over ends and connection changes; never every ball */}
       <div role="status" aria-live="polite" className="sr-only">{announcement}</div>
-      <main id="main" className="mx-auto max-w-7xl pb-8 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(380px,440px)] lg:items-start lg:gap-6 lg:px-4 xl:grid-cols-[minmax(0,1fr)_500px]">
+      <main id="main" className="mx-auto max-w-7xl pb-40 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(380px,440px)] lg:items-start lg:gap-6 lg:px-4 xl:grid-cols-[minmax(0,1fr)_500px]">
         <section id="panel-feed" role="tabpanel" aria-label="Ball by ball" className={`min-w-0 lg:mt-4 lg:block lg:rounded-xl lg:border lg:border-line lg:bg-surface ${tab === 'feed' ? '' : 'hidden'}`}>
           <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
             <h2 className="text-base font-semibold">Ball by ball</h2>
@@ -118,6 +125,8 @@ export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; s
           </section>
         </div>
       </main>
+      {/* on every tab: the heart at the bottom right; reactions rise from it */}
+      <LiveReactions matchId={matchId} token={session?.token ?? null} incoming={reactions} highlightKey={highlightKeyFor(feed.balls.at(-1), animateSeq)} />
     </>
   );
 }

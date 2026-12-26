@@ -83,6 +83,19 @@ describe('hub sockets', { timeout: REAL_TIME_TEST_TIMEOUT_MS }, () => {
     expect(normal.seqs()).toEqual(range(1, 200));
   });
 
+  it('reactions are dropped first for a slow extras client: it misses totals but still gets every ball', async () => {
+    await start();
+    const slow = await rawSocket(port, '/ws?matchId=m&extras=1', { stall: true });
+    sockets.push(slow);
+    await waitUntil(() => hub.clientCount('m') === 1, 'subscribed');
+    await sleep(50);
+    // fill its queue past the reaction limit, but far below the 1 MB that would drop it
+    for (let seq = 1; seq <= 8; seq++) { hub.publish('m', fakeBall(seq, 50_000)); await new Promise((r) => setImmediate(r)); }
+    hub.publishExtra('m', { type: 'reactions', counts: { '🔥': 1 }, total: 1 }, { dropAboveBytes: 16_384 });
+    expect(hub.droppedReactions).toBe(1);
+    expect(hub.clientCount('m')).toBe(1); // still connected: balls keep going
+  });
+
   it('terminates a socket only after two missed pongs in a row', async () => {
     // Only the hub's ping interval is faked, so each ping round runs exactly when the test
     // says. setTimeout and the sockets stay real, so connecting and waiting still work.

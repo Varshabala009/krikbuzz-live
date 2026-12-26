@@ -73,6 +73,8 @@ export class Hub {
   private readonly timers: ReturnType<typeof setInterval>[] = [];
   /** how many times a ball was turned into text (tests check it is once per ball) */
   serializations = 0;
+  /** reaction totals skipped for a slow socket (tests read it) */
+  droppedReactions = 0;
 
   constructor(opts: HubOptions) {
     this.store = opts.store;
@@ -107,13 +109,16 @@ export class Hub {
    * the plain URL, which stays ball-only. A socket still replaying gets the stored line with
    * its ball instead.
    */
-  publishExtra(matchId: string, message: { type: string } & Record<string, unknown>): void {
+  publishExtra(matchId: string, message: { type: string } & Record<string, unknown>, opts: { dropAboveBytes?: number } = {}): void {
     const room = this.rooms.get(matchId);
     if (!room || room.clients.size === 0) return;
     const text = JSON.stringify(message);
+    // droppable messages (reactions) skip any socket with more than a little queued, so a slow
+    // client loses reactions long before it could fall behind on balls
+    const limit = Math.min(opts.dropAboveBytes ?? this.maxBufferedBytes, this.maxBufferedBytes);
     for (const client of room.clients) {
       if (!client.extras || client.state !== 'live' || client.ws.readyState !== OPEN) continue;
-      if (client.ws.bufferedAmount > this.maxBufferedBytes) continue;
+      if (client.ws.bufferedAmount > limit) { if (opts.dropAboveBytes !== undefined) this.droppedReactions += 1; continue; }
       client.ws.send(text, (error) => { if (error) this.log('websocket send failed', error); });
     }
   }

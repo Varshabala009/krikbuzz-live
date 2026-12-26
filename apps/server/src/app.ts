@@ -3,6 +3,8 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastif
 import type { Ai } from "./ai/adapter.js";
 import { Ai as AiClient } from "./ai/adapter.js";
 import { askRoutes } from "./api/ask.js";
+import { reactionRoutes } from "./api/reactions.js";
+import type { Reaction } from "@krikbuzz/shared";
 import { authRoutes } from "./api/auth.js";
 import { chatRoutes } from "./api/chat.js";
 import type { ChatMessageDto } from "@krikbuzz/shared";
@@ -37,6 +39,8 @@ export interface AppOptions {
   moderationTiming?: { perProviderMs: number; totalMs: number };
   /** open WebSocket connections to a match, for the snapshot's optional `watching`; absent: not sent */
   watching?: (matchId: string) => number | null;
+  /** live reactions: which matches take them, and where each accepted batch goes; absent: no route */
+  reactions?: { isLiveMatch: (matchId: string) => boolean; onReactions: (matchId: string, counts: ReadonlyMap<Reaction, number>) => void };
 }
 
 // Building the app is separate from listening so tests can use inject() without a port.
@@ -59,6 +63,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     await app.register(predictionRoutes, { pool, secret: auth.secret, ...now });
     const ai = options.ai ?? new AiClient({ providers: [], usage: async () => 0, hourlyCap: { commentary: 0, ask: 0, moderation: 0 } });
     await app.register(askRoutes, { pool, secret: auth.secret, ai, ...now });
+    if (options.reactions) await app.register(reactionRoutes, { secret: auth.secret, ...options.reactions, ...now });
     await app.register(chatRoutes, {
       pool, secret: auth.secret, ai, onChat: options.onChat ?? (() => undefined),
       ...(options.moderationTiming ? { moderationTiming: options.moderationTiming } : {}), ...now,
