@@ -24,16 +24,17 @@ describe('StatusBadge says the state in words, not only colour', () => {
 
 describe('ScoreHeader', () => {
   it('shows the score with a spoken label, overs, run rate and the simulated tag', () => {
-    const out = html(<ScoreHeader title="A vs B" score={score(45, 40, { wickets: 3, runRate: 6.75 })} connection="live" confirmedAt={0} offline={false} />);
+    const out = html(<ScoreHeader title="A vs B" score={score(45, 40, { wickets: 3, runRate: 6.75 })} balls={[]} newestSeq={0} connection="live" confirmedAt={0} offline={false} />);
     expect(out).toContain('45/3');
     expect(out).toContain('aria-label="45 runs for 3 wickets"');
     expect(out).toContain('(6.4)');
-    expect(out).toContain('RR 6.75');
-    expect(out).toContain('Simulated match');
+    expect(out).toContain('Run rate');
+    expect(out).toContain('6.75');
+    expect(out).toContain('Simulated');
   });
 
   it('says it is waiting before the first ball instead of showing a made-up 0/0', () => {
-    expect(html(<ScoreHeader title="A vs B" score={null} connection="connecting" confirmedAt={null} offline={false} />)).toContain('Waiting for the first ball');
+    expect(html(<ScoreHeader title="A vs B" score={null} balls={[]} newestSeq={0} connection="connecting" confirmedAt={null} offline={false} />)).toContain('Waiting for the first ball');
   });
 });
 

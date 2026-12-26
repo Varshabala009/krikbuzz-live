@@ -53,6 +53,14 @@ html, body { background: var(--bg-base); color: var(--text-primary); font-family
 @keyframes slide-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 .ball-enter { animation: slide-in 160ms ease-out; }
 
+/* A short highlight on boundaries and wickets: about a second, then gone. Off with reduced motion. */
+@keyframes flash-boundary { 0%, 100% { background-color: transparent; } 20% { background-color: color-mix(in srgb, var(--event-boundary) 28%, transparent); } }
+@keyframes flash-wicket { 0%, 100% { background-color: transparent; } 20% { background-color: color-mix(in srgb, var(--event-wicket) 30%, transparent); } }
+.flash-boundary { animation: flash-boundary 1s ease-out; }
+.flash-wicket { animation: flash-wicket 1s ease-out; }
+li.ball-enter.flash-boundary { animation: slide-in 160ms ease-out, flash-boundary 1s ease-out; }
+li.ball-enter.flash-wicket { animation: slide-in 160ms ease-out, flash-wicket 1s ease-out; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

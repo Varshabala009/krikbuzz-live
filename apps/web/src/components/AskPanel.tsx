@@ -49,13 +49,13 @@ export function AskPanel({ matchId, session }: { matchId: string; session: Sessi
     <div className="space-y-4 p-4">
       <section aria-labelledby={`${id}-ask`}>
         <h3 id={`${id}-ask`} className="text-base font-semibold">Ask the match</h3>
-        <p className="mt-1 text-sm text-muted">Answers come from the balls bowled so far in this loop of the match. It will not guess the future.</p>
+        <p className="mt-1 text-base text-muted">Answers come from the balls bowled so far in this loop of the match. It will not guess the future.</p>
         <form onSubmit={submit} className="mt-3 flex gap-2">
           <label htmlFor={`${id}-q`} className="sr-only">Your question</label>
           <input
             ref={input} id={`${id}-q`} value={question} maxLength={MAX_QUESTION} onChange={(e) => setQuestion(e.target.value)}
             placeholder="Who is the top scorer?" autoComplete="off"
-            className="min-h-11 min-w-0 flex-1 rounded-md border border-line bg-raised px-3 text-[15px] placeholder:text-muted"
+            className="min-h-11 min-w-0 flex-1 rounded-md border border-line bg-raised px-3 text-base placeholder:text-muted"
           />
           <button type="submit" disabled={busy || !question.trim()} className="min-h-11 rounded-md bg-accent px-4 font-semibold text-on-accent disabled:opacity-50">
             {busy ? 'Asking…' : 'Ask'}
@@ -63,14 +63,14 @@ export function AskPanel({ matchId, session }: { matchId: string; session: Sessi
         </form>
         <div className="mt-2 flex flex-wrap gap-2" aria-label="Example questions">
           {EXAMPLES.map((q) => (
-            <button key={q} type="button" onClick={() => void ask(q)} disabled={busy} className="min-h-9 rounded-full border border-line px-3 text-sm text-muted hover:text-primary">{q}</button>
+            <button key={q} type="button" onClick={() => void ask(q)} disabled={busy} className="min-h-11 rounded-full border border-line px-3 text-base text-muted hover:text-primary">{q}</button>
           ))}
         </div>
-        {error && <p role="alert" className="mt-2 text-sm text-error">{error}</p>}
+        {error && <p role="alert" className="mt-2 text-base text-error">{error}</p>}
       </section>
 
       {history.length === 0 ? (
-        <p className="text-sm text-muted">Your questions and their answers appear here.</p>
+        <p className="text-base text-muted">Your questions and their answers appear here.</p>
       ) : (
         <ol aria-label="Answers, newest first" aria-live="polite" className="space-y-3">
           {history.map((h, i) => <AnswerCard key={history.length - i} exchange={h} />)}
@@ -83,10 +83,10 @@ export function AskPanel({ matchId, session }: { matchId: string; session: Sessi
 export function AnswerCard({ exchange: { question, reply } }: { exchange: Exchange }) {
   return (
     <li className={`rounded-xl border bg-raised p-3 ${reply.kind === 'answer' ? 'border-line' : 'border-warning/50'}`}>
-      <p className="text-sm text-muted">{question}</p>
-      <p className="mt-1 text-[15px] font-medium">{reply.answer}</p>
+      <p className="text-base text-muted">{question}</p>
+      <p className="mt-1 text-base font-medium">{reply.answer}</p>
       {reply.kind === 'answer' && (
-        <details className="mt-2 text-sm">
+        <details className="mt-2 text-base">
           <summary className="cursor-pointer text-accent">How this was worked out</summary>
           {reply.scope && <p className="mt-1 text-muted">{reply.scope}</p>}
           {reply.computation && <p className="mt-1 text-muted">{reply.computation}</p>}

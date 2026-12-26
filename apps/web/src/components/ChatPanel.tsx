@@ -65,7 +65,7 @@ export function ChatPanel({ matchId, session, live, reloadKey, onSignIn }: Props
   return (
     <div className="flex flex-col p-4">
       <h3 id={`${id}-chat`} className="text-base font-semibold">Fan chat</h3>
-      <p className="mt-1 text-sm text-muted">Messages are checked before anyone sees them. 5 messages per 10 seconds.</p>
+      <p className="mt-1 text-base text-muted">Messages are checked before anyone sees them. 5 messages per 10 seconds.</p>
 
       <div className="mt-3 max-h-[50vh] min-h-40 overflow-y-auto rounded-xl border border-line bg-raised lg:max-h-[420px]">
         {history.loading && !history.data ? (
@@ -83,7 +83,7 @@ export function ChatPanel({ matchId, session, live, reloadKey, onSignIn }: Props
                   <span className={`font-semibold ${m.userId === session?.user.id ? 'text-accent' : 'text-primary'}`}>{m.userId === session?.user.id ? 'You' : m.name}</span>
                   {' · '}<time dateTime={m.createdAt}>{time(m.createdAt)}</time>
                 </p>
-                <p className="break-words text-[15px]">{m.text}</p>
+                <p className="break-words text-base">{m.text}</p>
               </li>
             ))}
           </ol>
@@ -99,19 +99,19 @@ export function ChatPanel({ matchId, session, live, reloadKey, onSignIn }: Props
             <input
               ref={input} id={`${id}-input`} value={draft} maxLength={CHAT_MAX_LENGTH} onChange={(e) => setDraft(e.target.value)}
               placeholder="Say something about the match" autoComplete="off" aria-describedby={`${id}-status`}
-              className="min-h-11 min-w-0 flex-1 rounded-md border border-line bg-raised px-3 text-[15px] placeholder:text-muted"
+              className="min-h-11 min-w-0 flex-1 rounded-md border border-line bg-raised px-3 text-base placeholder:text-muted"
             />
             <button type="submit" disabled={busy || !draft.trim()} className="min-h-11 rounded-md bg-accent px-4 font-semibold text-on-accent disabled:opacity-50">
               {busy ? 'Sending…' : 'Send'}
             </button>
           </form>
-          <p id={`${id}-status`} role="status" className={`mt-2 min-h-5 text-sm ${status?.kind === 'error' ? 'text-error' : 'text-muted'}`}>{status?.text ?? ''}</p>
+          <p id={`${id}-status`} role="status" className={`mt-2 min-h-5 text-base ${status?.kind === 'error' ? 'text-error' : 'text-muted'}`}>{status?.text ?? ''}</p>
           <div className="mt-1 flex flex-wrap gap-2" aria-label="Quick messages">
             {PRESET_PHRASES.slice(0, 6).map((p) => (
-              <button key={p} type="button" disabled={busy} onClick={() => void send(p, false)} className="min-h-9 rounded-full border border-line px-3 text-sm text-muted hover:text-primary">{p}</button>
+              <button key={p} type="button" disabled={busy} onClick={() => void send(p, false)} className="min-h-11 rounded-full border border-line px-3 text-base text-muted hover:text-primary">{p}</button>
             ))}
             {PRESET_EMOJI.map((e) => (
-              <button key={e} type="button" disabled={busy} onClick={() => void send(e, false)} aria-label={`Send ${e}`} className="min-h-9 min-w-9 rounded-full border border-line text-lg">{e}</button>
+              <button key={e} type="button" disabled={busy} onClick={() => void send(e, false)} aria-label={`Send ${e}`} className="min-h-11 min-w-11 rounded-full border border-line text-lg">{e}</button>
             ))}
           </div>
         </>

@@ -12,7 +12,7 @@ export function LeaderboardPanel({ matchId, overKey, myUserId }: { matchId: stri
   if (rows.length === 0) return <EmptyState title="No points yet">Points appear here after the first predicted over ends.</EmptyState>;
   return (
     <div className="p-4">
-      <table className="w-full text-sm">
+      <table className="w-full text-base">
         <caption className="sr-only">Leaderboard, highest points first. Updated after each over.</caption>
         <thead>
           <tr className="text-left text-[13px] text-muted">

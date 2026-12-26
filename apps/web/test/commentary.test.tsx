@@ -33,7 +33,8 @@ describe('commentary lines', () => {
   it('the feed shows each line with its source, and a ball without one still renders', () => {
     const out = renderToStaticMarkup(<Feed balls={[ball(1), ball(2)]} newestSeq={2} lines={new Map([[1, { text: 'Quick single.', source: 'template' as const }]])} />);
     expect(out).toContain('Quick single.');
-    expect(out).toContain('>template<');
+    expect(out).toContain('· auto');
+    expect(out).not.toMatch(/TEMPLATE/);
     expect(out.match(/<li/g)).toHaveLength(2);
   });
 });

@@ -56,7 +56,7 @@ export function AuthSheet({ open, onClose, onSignedIn, reason }: Props) {
 
   const field = (key: 'name' | 'email' | 'password', label: string, input: ComponentProps<'input'>) => (
     <div>
-      <label htmlFor={`${id}-${key}`} className="mb-1 block text-sm font-medium">{label}</label>
+      <label htmlFor={`${id}-${key}`} className="mb-1 block text-base font-medium">{label}</label>
       <input
         id={`${id}-${key}`}
         className="min-h-11 w-full rounded-md border border-line bg-raised px-3 text-[16px] text-primary"
@@ -64,23 +64,23 @@ export function AuthSheet({ open, onClose, onSignedIn, reason }: Props) {
         aria-describedby={problems[key] ? `${id}-${key}-error` : undefined}
         {...input}
       />
-      {problems[key] && <p id={`${id}-${key}-error`} className="mt-1 text-sm text-error">{problems[key]}</p>}
+      {problems[key] && <p id={`${id}-${key}-error`} className="mt-1 text-base text-error">{problems[key]}</p>}
     </div>
   );
 
   return (
     <BottomSheet open={open} onClose={onClose} title={mode === 'signup' ? 'Create an account' : 'Log in'}>
-      {reason && <p className="mb-3 text-sm text-muted">{reason}</p>}
+      {reason && <p className="mb-3 text-base text-muted">{reason}</p>}
       <form onSubmit={(e) => void submit(e)} noValidate className="space-y-3">
         {mode === 'signup' && field('name', 'Display name', { value: name, onChange: (e) => setName(e.target.value), autoComplete: 'nickname', maxLength: 80 })}
         {field('email', 'Email', { type: 'email', value: email, onChange: (e) => setEmail(e.target.value), autoComplete: 'email', maxLength: 254 })}
         {field('password', 'Password', { type: 'password', value: password, onChange: (e) => setPassword(e.target.value), autoComplete: mode === 'signup' ? 'new-password' : 'current-password', maxLength: 128 })}
-        {formError && <p role="alert" className="text-sm text-error">{formError}</p>}
+        {formError && <p role="alert" className="text-base text-error">{formError}</p>}
         <button type="submit" disabled={busy} className="min-h-11 w-full rounded-md bg-accent font-semibold text-on-accent disabled:opacity-60">
           {busy ? 'Please wait…' : mode === 'signup' ? 'Sign up' : 'Log in'}
         </button>
       </form>
-      <p className="mt-4 text-center text-sm text-muted">
+      <p className="mt-4 text-center text-base text-muted">
         {mode === 'signup' ? 'Already have an account?' : 'New here?'}{' '}
         <button
           type="button"

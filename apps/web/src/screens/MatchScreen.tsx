@@ -7,6 +7,7 @@ import { Feed } from '../components/Feed.js';
 import { LeaderboardPanel } from '../components/LeaderboardPanel.js';
 import { PredictPanel } from '../components/PredictPanel.js';
 import { ScoreHeader } from '../components/ScoreHeader.js';
+import { ThisOver } from '../components/ThisOver.js';
 import { ErrorState, Skeleton } from '../components/States.js';
 import { Tabs } from '../components/Tabs.js';
 import type { TabDef } from '../components/Tabs.js';
@@ -47,18 +48,18 @@ export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; s
 
   return (
     <>
-      <ScoreHeader title={TITLE} score={feed.score} connection={view.connection} confirmedAt={view.confirmedAt} offline={view.offline} />
+      <ScoreHeader title={TITLE} score={feed.score} balls={feed.balls} newestSeq={newestSeq} connection={view.connection} confirmedAt={view.confirmedAt} offline={view.offline} />
       {/* polite: wickets, boundaries, over ends and connection changes; never every ball */}
       <div role="status" aria-live="polite" className="sr-only">{announcement}</div>
-      <main id="main" className="mx-auto max-w-5xl pb-20 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-4 lg:px-4 lg:pb-8">
+      <main id="main" className="mx-auto max-w-7xl pb-20 lg:grid lg:grid-cols-[minmax(0,1fr)_420px] lg:items-start lg:gap-6 lg:px-4 lg:pb-8 xl:grid-cols-[minmax(0,1fr)_520px]">
         <section id="panel-feed" role="tabpanel" aria-label="Ball by ball" className={`rounded-xl lg:mt-4 lg:block lg:border lg:border-line lg:bg-surface ${tab === 'feed' ? '' : 'hidden'}`}>
           <h2 className="px-4 pb-1 pt-3 text-base font-semibold">Ball by ball</h2>
           {view.phase === 'loading' && <Skeleton label="Loading the match" />}
           {view.phase === 'error' && <ErrorState title="Could not load the match" message={view.error ?? 'Please try again.'} onRetry={retry} />}
-          {view.phase === 'ready' && <Feed balls={feed.balls} newestSeq={newestSeq} lines={lines} />}
+          {view.phase === 'ready' && <><ThisOver balls={feed.balls} /><Feed balls={feed.balls} newestSeq={newestSeq} lines={lines} /></>}
         </section>
 
-        <aside className={`rounded-xl lg:sticky lg:top-36 lg:mt-4 lg:block lg:border lg:border-line lg:bg-surface ${tab === 'feed' ? 'hidden' : ''}`}>
+        <aside className={`rounded-xl lg:sticky lg:top-48 lg:mt-4 lg:block lg:border lg:border-line lg:bg-surface ${tab === 'feed' ? 'hidden' : ''}`}>
           <div className="hidden border-b border-line lg:block">
             <Tabs tabs={SIDE_TABS} active={side} onChange={setTab} idPrefix="side" />
           </div>
