@@ -27,6 +27,17 @@ export const DatabaseEnv = z.object({
   DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, "must be a postgres:// URL"),
   /** true: connect with TLS and verify the server certificate (hosted providers); false: plain (local) */
   DATABASE_SSL: optional(z.enum(["true", "false"])).transform((v) => v === "true"),
+  /**
+   * PEM text of the CA that signed the database's certificate, for providers that use their
+   * own CA. Used only when DATABASE_SSL=true. A host's single-line field can hold it with
+   * literal \n for the line breaks; those become real newlines here.
+   */
+  DATABASE_CA_CERT: optional(
+    z
+      .string()
+      .transform((v) => v.replace(/\\n/g, "\n").replace(/\r\n/g, "\n").trim())
+      .refine((v) => /^-----BEGIN CERTIFICATE-----\n[\s\S]+\n-----END CERTIFICATE-----$/.test(v), "must be PEM text from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----"),
+  ),
   /** connections the server keeps open; free database tiers allow only a few */
   DB_POOL_MAX: optional(z.coerce.number().int().min(1).max(100)).transform((v) => v ?? 5),
 });

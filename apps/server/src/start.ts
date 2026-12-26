@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyServerOptions } from "fastify";
 import { buildApp } from "./app.js";
 import { loadMigrations, migrate } from "./db/migrate.js";
-import { createPool } from "./db/pool.js";
+import { createPoolFromConfig, pgConfigFromEnv } from "./db/pool.js";
 import type { Pool } from "./db/pool.js";
 import { adminFromEnv, loadEnv } from "./env.js";
 import type { Env } from "./env.js";
@@ -42,7 +42,7 @@ export async function startServer(
 ): Promise<Started> {
   const env = loadEnv(source);
   const simConfig = loadSimConfig(source);
-  const pool = createPool(env.DATABASE_URL, console.error, { ssl: env.DATABASE_SSL, max: env.DB_POOL_MAX });
+  const pool = createPoolFromConfig(pgConfigFromEnv(env));
   const admin = adminFromEnv(env);
 
   let adminSeed: Started["adminSeed"] = "skipped";

@@ -6,6 +6,8 @@ export type PoolClient = pg.PoolClient;
 export interface DatabaseOptions {
   /** TLS with certificate verification (DATABASE_SSL=true); default false */
   ssl?: boolean;
+  /** PEM text of the database's CA (DATABASE_CA_CERT); used only when ssl is true */
+  ca?: string;
   /** most connections the pool opens (DB_POOL_MAX); default 5 */
   max?: number;
 }
@@ -18,9 +20,23 @@ export interface DatabaseOptions {
 export function pgConfig(connectionString: string, options: DatabaseOptions = {}): pg.PoolConfig {
   return {
     connectionString: withoutSslParams(connectionString),
-    ssl: options.ssl ? { rejectUnauthorized: true } : false,
+    // the certificate is always checked: a CA is added to the trusted set, never a way around it
+    ssl: options.ssl ? { rejectUnauthorized: true, ...(options.ca ? { ca: options.ca } : {}) } : false,
     max: options.max ?? 5,
   };
+}
+
+/** The parsed database variables (env.ts `DatabaseEnv`). */
+export interface DatabaseVars {
+  DATABASE_URL: string;
+  DATABASE_SSL: boolean;
+  DATABASE_CA_CERT?: string | undefined;
+  DB_POOL_MAX: number;
+}
+
+/** The one mapping from the environment to pg settings, used by the app pool and the migrator. */
+export function pgConfigFromEnv(env: DatabaseVars): pg.PoolConfig {
+  return pgConfig(env.DATABASE_URL, { ssl: env.DATABASE_SSL, ca: env.DATABASE_CA_CERT, max: env.DB_POOL_MAX });
 }
 
 export function withoutSslParams(connectionString: string): string {
@@ -39,7 +55,11 @@ export function withoutSslParams(connectionString: string): string {
  * blip) makes pg emit 'error'; without a handler that would crash the process, so it is logged.
  */
 export function createPool(connectionString: string, onError: (error: Error) => void = console.error, options: DatabaseOptions = {}): pg.Pool {
-  const pool = new pg.Pool(pgConfig(connectionString, options));
+  return createPoolFromConfig(pgConfig(connectionString, options), onError);
+}
+
+export function createPoolFromConfig(config: pg.PoolConfig, onError: (error: Error) => void = console.error): pg.Pool {
+  const pool = new pg.Pool(config);
   pool.on('error', onError);
   return pool;
 }

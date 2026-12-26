@@ -1,10 +1,10 @@
 import pg from 'pg';
 import { DatabaseEnv } from '../env.js';
 import { loadMigrations, migrate } from './migrate.js';
-import { pgConfig } from './pool.js';
+import { pgConfigFromEnv } from './pool.js';
 
 // `npm run migrate`: applies pending migrations to DATABASE_URL (the server also applies them
-// at startup unless MIGRATE_ON_START=false). Reads DATABASE_URL and DATABASE_SSL from the
+// at startup unless MIGRATE_ON_START=false). Reads DATABASE_URL, DATABASE_SSL and DATABASE_CA_CERT from the
 // environment; locally `npm run migrate` lets Node read .env first (--env-file-if-exists).
 
 const parsed = DatabaseEnv.safeParse(process.env);
@@ -14,7 +14,8 @@ if (!parsed.success) {
   process.exit(1);
 }
 
-const { connectionString, ssl } = pgConfig(parsed.data.DATABASE_URL, { ssl: parsed.data.DATABASE_SSL });
+// the same settings as the app pool, apart from the pool size
+const { connectionString, ssl } = pgConfigFromEnv(parsed.data);
 const client = new pg.Client({ connectionString, ssl });
 try {
   await client.connect();

@@ -44,6 +44,7 @@ Set these on the host. The values below are examples, not real secrets. The serv
 | `NODE_ENV` | yes, on the host | `production` | With `production`, the server refuses to start without `ADMIN_EMAIL` and `ADMIN_PASSWORD`. |
 | `DATABASE_URL` | yes | `postgres://krikbuzz:PASSWORD@db.example.com:5432/krikbuzz` | PostgreSQL connection URL. Encode `@` in the password as `%40`. Any `sslmode` or `ssl` parameter in it is ignored; `DATABASE_SSL` decides. |
 | `DATABASE_SSL` | yes, for a hosted database | `true` | `true`: TLS, with the server certificate checked. `false` (default): no TLS, for a local database. |
+| `DATABASE_CA_CERT` | only if the provider uses its own CA | `-----BEGIN CERTIFICATE-----\nMIID…\n-----END CERTIFICATE-----` | PEM text of the CA that signed the database's certificate, from the provider's dashboard. Real newlines or literal `\n` both work, so it fits a single-line field. Used only with `DATABASE_SSL=true`, and it is added to the trusted CAs: the certificate is still always checked. Several certificates in one value are fine. |
 | `DB_POOL_MAX` | no | `5` | Database connections the server keeps open, 1 to 100 (default 5). Keep it under the free tier's connection limit. |
 | `JWT_SECRET` | yes | *(64 random hex characters)* | Signs login tokens. At least 32 characters. Generate it with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
 | `ADMIN_EMAIL` | yes, in production | `admin@example.com` | The admin account, seeded at every start. Set it together with `ADMIN_PASSWORD`. |
@@ -85,7 +86,7 @@ The host is not chosen yet. It must support WebSockets, must not sleep when idle
 
 Known risks on a new host:
 - `argon2` installs from a prebuilt binary. If it fails on the host's Linux, switch to the agreed fallback, `bcryptjs`.
-- `DATABASE_SSL=true` checks the certificate against the public certificate authorities. It has not been tried against a hosted database yet. A provider that signs with its own CA will fail with a certificate error.
+- `DATABASE_SSL=true` checks the certificate against the public certificate authorities. It has not been tried against a hosted database yet. If the provider signs with its own CA and the first start fails with a certificate error such as "self-signed certificate in certificate chain", set `DATABASE_CA_CERT` to the provider's CA certificate.
 
 ## Realtime measurements
 
