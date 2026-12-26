@@ -1,5 +1,6 @@
 import type { BallDto } from '@krikbuzz/shared';
-import { ListOrdered, MessageCircleQuestion, MessagesSquare, Target, Trophy } from 'lucide-react';
+import { ListOrdered, MessageCircleQuestion, MessagesSquare, Sparkles, Target, Trophy } from 'lucide-react';
+import { CatchUpCard } from '../components/CatchUpCard.js';
 import { ChatPanel } from '../components/ChatPanel.js';
 import { AskPanel } from '../components/AskPanel.js';
 import { useState } from 'react';
@@ -7,26 +8,27 @@ import { Feed } from '../components/Feed.js';
 import { LeaderboardPanel } from '../components/LeaderboardPanel.js';
 import { PredictPanel } from '../components/PredictPanel.js';
 import { ScoreHeader } from '../components/ScoreHeader.js';
-import { ThisOver } from '../components/ThisOver.js';
 import { ErrorState, Skeleton } from '../components/States.js';
 import { Tabs } from '../components/Tabs.js';
 import type { TabDef } from '../components/Tabs.js';
 import { useMatchFeed } from '../hooks/useMatchFeed.js';
+import { liveFor } from '../lib/live.js';
 import type { Session } from '../lib/session.js';
 
 const TITLE = 'Coastal Comets vs Highland Hawks';
 
 type TabKey = 'feed' | 'predict' | 'chat' | 'ask' | 'leaderboard';
-type SideKey = Exclude<TabKey, 'feed'>;
+type SideKey = Exclude<TabKey, 'feed' | 'predict'>;
 
 const TABS: readonly TabDef<TabKey>[] = [
   { key: 'feed', label: 'Balls', icon: ListOrdered, mobileOnly: true },
   { key: 'predict', label: 'Predict', icon: Target },
   { key: 'chat', label: 'Chat', icon: MessagesSquare },
   { key: 'ask', label: 'Ask', icon: MessageCircleQuestion },
-  { key: 'leaderboard', label: 'Board', icon: Trophy },
+  { key: 'leaderboard', label: 'Leaders', icon: Trophy },
 ];
-const SIDE_TABS = TABS.filter((t): t is TabDef<SideKey> => t.key !== 'feed');
+// wide screens: the prediction card is always shown, so the side tabs are the other three
+const SIDE_TABS = TABS.filter((t): t is TabDef<SideKey> => t.key !== 'feed' && t.key !== 'predict');
 
 /**
  * Changes when the over in progress changes or an over or innings ends: the moments the open
@@ -39,41 +41,81 @@ function overKeyOf(ball: BallDto | undefined): string {
 }
 
 export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; session: Session | null; onSignIn: () => void }) {
-  const { view, announcement, newestSeq, lines, chat, chatKey, retry } = useMatchFeed(matchId);
+  const { view, announcement, animateSeq, lines, live: liveRaw, chat, chatKey, retry } = useMatchFeed(matchId);
   const { feed } = view;
   const [tab, setTab] = useState<TabKey>('feed');
-  // on a wide screen the feed is always on the left, so the right column shows the other tabs
-  const side: SideKey = tab === 'feed' ? 'predict' : tab;
+  const [side, setSide] = useState<SideKey>('chat');
   const overKey = overKeyOf(feed.balls.at(-1));
+  const live = liveFor(feed.balls.at(-1), liveRaw);
+  // on a phone the chosen tab decides; on a wide screen the side column keeps its own tab
+  const phoneSide: SideKey | null = tab === 'chat' || tab === 'ask' || tab === 'leaderboard' ? tab : null;
+
+  const sidePanel = (key: SideKey) => (
+    <>
+      {key === 'chat' && <ChatPanel matchId={matchId} session={session} live={chat} reloadKey={chatKey} onSignIn={onSignIn} />}
+      {key === 'ask' && <AskPanel matchId={matchId} session={session} onJump={jumpToBall} isLoaded={(seq) => loadedSeqs.has(seq)} />}
+      {key === 'leaderboard' && <LeaderboardPanel matchId={matchId} overKey={overKey} myUserId={session?.user.id ?? null} onPredict={showPredict} />}
+    </>
+  );
+  // Ask's source balls: jump to one in the feed (switching to it on a phone), if it is loaded
+  const loadedSeqs = new Set(feed.balls.map((b) => b.seq));
+  const jumpToBall = (seq: number) => {
+    setTab('feed');
+    window.requestAnimationFrame(() => {
+      const row = document.getElementById(`ball-${seq}`);
+      if (!row) return;
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      row.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+      row.focus({ preventScroll: true });
+      row.classList.add('jump-target');
+      window.setTimeout(() => row.classList.remove('jump-target'), 1500);
+    });
+  };
+  // from an empty leaderboard: the prediction card (a tab on a phone, always shown when wide)
+  const showPredict = () => {
+    setTab('predict');
+    window.requestAnimationFrame(() => document.getElementById('panel-predict')?.scrollIntoView({ block: 'start' }));
+  };
+  const predict = <PredictPanel matchId={matchId} session={session} overKey={overKey} balls={feed.balls} live={live} onSignIn={onSignIn} />;
 
   return (
     <>
-      <ScoreHeader title={TITLE} score={feed.score} balls={feed.balls} newestSeq={newestSeq} connection={view.connection} confirmedAt={view.confirmedAt} offline={view.offline} />
+      {/* phone: the scoreboard and the tabs stick together at the top, so nothing covers the score */}
+      <header className="sticky top-0 z-10 shadow-lg shadow-page">
+        <ScoreHeader title={TITLE} score={feed.score} balls={feed.balls} live={live} newestSeq={animateSeq} connection={view.connection} confirmedAt={view.confirmedAt} offline={view.offline} />
+        <nav aria-label="Match sections" className="border-b border-line bg-surface lg:hidden">
+          <Tabs tabs={TABS} active={tab} onChange={setTab} idPrefix="top" />
+        </nav>
+        <CatchUpCard caughtUp={view.caughtUp} />
+      </header>
       {/* polite: wickets, boundaries, over ends and connection changes; never every ball */}
       <div role="status" aria-live="polite" className="sr-only">{announcement}</div>
-      <main id="main" className="mx-auto max-w-7xl pb-20 lg:grid lg:grid-cols-[minmax(0,1fr)_420px] lg:items-start lg:gap-6 lg:px-4 lg:pb-8 xl:grid-cols-[minmax(0,1fr)_520px]">
-        <section id="panel-feed" role="tabpanel" aria-label="Ball by ball" className={`rounded-xl lg:mt-4 lg:block lg:border lg:border-line lg:bg-surface ${tab === 'feed' ? '' : 'hidden'}`}>
-          <h2 className="px-4 pb-1 pt-3 text-base font-semibold">Ball by ball</h2>
+      <main id="main" className="mx-auto max-w-7xl pb-8 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(380px,440px)] lg:items-start lg:gap-6 lg:px-4 xl:grid-cols-[minmax(0,1fr)_500px]">
+        <section id="panel-feed" role="tabpanel" aria-label="Ball by ball" className={`min-w-0 lg:mt-4 lg:block lg:rounded-xl lg:border lg:border-line lg:bg-surface ${tab === 'feed' ? '' : 'hidden'}`}>
+          <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+            <h2 className="text-base font-semibold">Ball by ball</h2>
+            <span className="inline-flex items-center gap-1 text-[13px] text-muted" title="Each line is written by AI from that ball's data and checked; fallback lines are marked Auto">
+              <Sparkles className="h-4 w-4" aria-hidden /> AI commentary
+            </span>
+          </div>
           {view.phase === 'loading' && <Skeleton label="Loading the match" />}
           {view.phase === 'error' && <ErrorState title="Could not load the match" message={view.error ?? 'Please try again.'} onRetry={retry} />}
-          {view.phase === 'ready' && <><ThisOver balls={feed.balls} /><Feed balls={feed.balls} newestSeq={newestSeq} lines={lines} /></>}
+          {view.phase === 'ready' && <Feed balls={feed.balls} newestSeq={animateSeq} lines={lines} />}
         </section>
 
-        <aside className={`rounded-xl lg:sticky lg:top-48 lg:mt-4 lg:block lg:border lg:border-line lg:bg-surface ${tab === 'feed' ? 'hidden' : ''}`}>
-          <div className="hidden border-b border-line lg:block">
-            <Tabs tabs={SIDE_TABS} active={side} onChange={setTab} idPrefix="side" />
-          </div>
-          <div id={`panel-${side}`} role="tabpanel" aria-label={SIDE_TABS.find((t) => t.key === side)?.label ?? side}>
-            {side === 'predict' && <PredictPanel matchId={matchId} session={session} overKey={overKey} balls={feed.balls} onSignIn={onSignIn} />}
-            {side === 'chat' && <ChatPanel matchId={matchId} session={session} live={chat} reloadKey={chatKey} onSignIn={onSignIn} />}
-            {side === 'ask' && <AskPanel matchId={matchId} session={session} />}
-            {side === 'leaderboard' && <LeaderboardPanel matchId={matchId} overKey={overKey} myUserId={session?.user.id ?? null} />}
-          </div>
-        </aside>
+        <div className={`min-w-0 space-y-4 lg:sticky lg:top-44 lg:mt-4 lg:block ${tab === 'feed' ? 'hidden' : ''}`}>
+          <section id="panel-predict" role="tabpanel" aria-label="Predict" className={`lg:block lg:rounded-xl lg:border lg:border-line lg:bg-surface ${tab === 'predict' ? '' : 'hidden'}`}>
+            {predict}
+          </section>
+          {/* phone: the chosen tab */}
+          {phoneSide && <section id={`panel-${phoneSide}`} role="tabpanel" aria-label={phoneSide} className="lg:hidden">{sidePanel(phoneSide)}</section>}
+          {/* wide: chat, Ask and leaders under the prediction card */}
+          <section className="hidden rounded-xl border border-line bg-surface lg:block" aria-label="Chat, Ask and leaders">
+            <div className="border-b border-line"><Tabs tabs={SIDE_TABS} active={side} onChange={setSide} idPrefix="side" /></div>
+            <div role="tabpanel" id={`panel-${side}`} aria-label={side}>{sidePanel(side)}</div>
+          </section>
+        </div>
       </main>
-      <nav aria-label="Match sections" className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface/95 backdrop-blur lg:hidden">
-        <Tabs tabs={TABS} active={tab} onChange={setTab} idPrefix="bottom" />
-      </nav>
     </>
   );
 }

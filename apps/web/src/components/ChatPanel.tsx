@@ -73,7 +73,9 @@ export function ChatPanel({ matchId, session, live, reloadKey, onSignIn }: Props
         ) : history.error && !history.data ? (
           <ErrorState title="Could not load chat" message={history.error} onRetry={history.reload} />
         ) : messages.length === 0 ? (
-          <EmptyState title="No messages yet">Be the first to say something about the match.</EmptyState>
+          <EmptyState title="No messages yet">
+            Be the first to say something about the match. Every message is checked for abuse before anyone sees it{session ? '' : '; sign in below to post'}.
+          </EmptyState>
         ) : (
           // a log, but not read aloud as it arrives: a busy chat would drown the score announcements
           <ol ref={list} role="log" aria-live="off" aria-labelledby={`${id}-chat`} className="divide-y divide-line">
@@ -101,7 +103,7 @@ export function ChatPanel({ matchId, session, live, reloadKey, onSignIn }: Props
               placeholder="Say something about the match" autoComplete="off" aria-describedby={`${id}-status`}
               className="min-h-11 min-w-0 flex-1 rounded-md border border-line bg-raised px-3 text-base placeholder:text-muted"
             />
-            <button type="submit" disabled={busy || !draft.trim()} className="min-h-11 rounded-md bg-accent px-4 font-semibold text-on-accent disabled:opacity-50">
+            <button type="submit" disabled={busy || !draft.trim()} className="min-h-11 rounded-md bg-accent px-4 font-semibold text-on-accent disabled:cursor-not-allowed disabled:bg-raised disabled:text-muted">
               {busy ? 'Sending…' : 'Send'}
             </button>
           </form>

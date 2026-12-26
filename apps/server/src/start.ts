@@ -21,6 +21,7 @@ import { scoreOverPredictions } from "./services/predictions.js";
 import { loadSimConfig, randomSeed, Simulator } from "./sim/index.js";
 import { attachWebSocket } from "./ws/attach.js";
 import { Hub } from "./ws/hub.js";
+import { liveAt } from "./services/live.js";
 import type { HubOptions } from "./ws/hub.js";
 import { pgReplayStore } from "./ws/store.js";
 import { webRootIfBuilt } from "./webApp.js";
@@ -129,7 +130,16 @@ export async function startServer(
   const commentary = new CommentaryWorker({
     saved: savedLines,
     pool, ai, matchId: DEMO_MATCH_ID,
-    onLine: (line) => hub.publishExtra(DEMO_MATCH_ID, { type: "commentary", ...line }),
+    // extras only: the line, with the over and partnership totals after its ball when they can
+    // be read (the plain /ws is untouched). A failed read still sends the line.
+    onLine: (line) => {
+      liveAt(pool, DEMO_MATCH_ID, line.seq)
+        .then((live) => hub.publishExtra(DEMO_MATCH_ID, { type: "commentary", ...line, ...(live ? { live } : {}) }))
+        .catch((error: unknown) => {
+          app.log.warn({ err: error instanceof Error ? error.message : String(error) }, "live totals read failed");
+          hub.publishExtra(DEMO_MATCH_ID, { type: "commentary", ...line });
+        });
+    },
     hasAudience: () => hub.clientCount(DEMO_MATCH_ID) > 0,
     log: (message, error) => app.log.warn({ err: error }, message),
   });

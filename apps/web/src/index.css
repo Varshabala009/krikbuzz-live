@@ -3,28 +3,34 @@
 /* The tokens from context/ui-context.md. Components use only these, through the Tailwind
    names below (bg-base, text-muted, border-line, ...), never a hex value. */
 :root {
-  --bg-base: #0B1220;
-  --bg-surface: #121C30;
-  --bg-raised: #1A2742;
-  --text-primary: #F2F5FA;
-  --text-muted: #A9B4C8;
-  --accent-primary: #2DD4A7;
+  /* contrast, measured (WCAG): text on page 17.48, on card 15.43, on raised 13.16; secondary text
+     7.47 / 6.59 / 5.62; borders and icons 4.02 / 3.55 / 3.03 (3:1 is enough for non-text);
+     accent on card 9.08; text-on-accent on accent 10.21, on wicket 5.91; wicket text on card 5.26;
+     error on card 6.69, on raised 5.71. Disabled controls use raised + secondary text (5.62). */
+  --bg-page: #080F1D;
+  --bg-surface: #111D30;
+  --bg-raised: #1B2A42;
+  --text-primary: #F1F5F9;
+  --text-muted: #94A3B8;
+  --accent-primary: #2DD4BF;
   --text-on-accent: #04130E;
-  --border-default: #2A3956;
+  --border-default: #64748B;
   --focus-ring: #8AB4FF;
-  --state-error: #FF6B6B;
+  --state-error: #FF7A7A;
   --state-success: #3DDC97;
   --state-warning: #F5B942;
-  --state-info: #6EA8FF;
-  --event-wicket: #FF5A6E;
+  --state-info: #7DB2FF;
+  --event-wicket: #FB526D;
   --event-boundary: #F5B942;
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", sans-serif;
+  --font-num: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color-scheme: dark;
 }
 
+/* Colour names must not clash with Tailwind's size names: a colour called "base" once turned
+   every text-base (16 px) into page-coloured text. "page" is the background's name now. */
 @theme inline {
-  --color-base: var(--bg-base);
+  --color-page: var(--bg-page);
   --color-surface: var(--bg-surface);
   --color-raised: var(--bg-raised);
   --color-primary: var(--text-primary);
@@ -39,11 +45,17 @@
   --color-info: var(--state-info);
   --color-wicket: var(--event-wicket);
   --color-boundary: var(--event-boundary);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-num);
 }
 
-html, body { background: var(--bg-base); color: var(--text-primary); font-family: var(--font-sans); }
+html, body { background: var(--bg-page); color: var(--text-primary); font-family: var(--font-ui); }
+/* form controls take the page's colours, never the browser's black defaults. In the base layer,
+   so utility classes (text-on-accent on a button) still win over it. */
+@layer base {
+  button, input, textarea, select { color: inherit; font: inherit; }
+  ::placeholder { color: var(--text-muted); opacity: 1; }
+}
 
 /* One visible focus ring for every interactive element (keyboard users). */
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -53,13 +65,22 @@ html, body { background: var(--bg-base); color: var(--text-primary); font-family
 @keyframes slide-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 .ball-enter { animation: slide-in 160ms ease-out; }
 
-/* A short highlight on boundaries and wickets: about a second, then gone. Off with reduced motion. */
-@keyframes flash-boundary { 0%, 100% { background-color: transparent; } 20% { background-color: color-mix(in srgb, var(--event-boundary) 28%, transparent); } }
-@keyframes flash-wicket { 0%, 100% { background-color: transparent; } 20% { background-color: color-mix(in srgb, var(--event-wicket) 30%, transparent); } }
-.flash-boundary { animation: flash-boundary 1s ease-out; }
-.flash-wicket { animation: flash-wicket 1s ease-out; }
-li.ball-enter.flash-boundary { animation: slide-in 160ms ease-out, flash-boundary 1s ease-out; }
-li.ball-enter.flash-wicket { animation: slide-in 160ms ease-out, flash-wicket 1s ease-out; }
+/* Highlights, all under 1 s and never in the way of taps (background only, no overlay):
+   wicket on the score and its row; a smaller one for four and six; a soft change otherwise.
+   Off under reduced motion (below) and never on replayed balls (only the newest live ball). */
+@keyframes flash-wicket { 0%, 100% { background-color: transparent; } 15% { background-color: color-mix(in srgb, var(--event-wicket) 35%, transparent); } }
+@keyframes flash-boundary { 0%, 100% { background-color: transparent; } 20% { background-color: color-mix(in srgb, var(--event-boundary) 22%, transparent); } }
+@keyframes flash-boundary-soft { 0%, 100% { background-color: transparent; } 25% { background-color: color-mix(in srgb, var(--event-boundary) 14%, transparent); } }
+@keyframes score-change { from { opacity: 0.6; } to { opacity: 1; } }
+.flash-wicket { animation: flash-wicket 900ms ease-out; }
+.flash-boundary { animation: flash-boundary 700ms ease-out; }
+.flash-boundary-soft { animation: flash-boundary-soft 600ms ease-out; }
+.score-change { animation: score-change 200ms ease-out; }
+li.ball-enter.flash-wicket { animation: slide-in 160ms ease-out, flash-wicket 900ms ease-out; }
+li.ball-enter.flash-boundary-soft { animation: slide-in 160ms ease-out, flash-boundary-soft 600ms ease-out; }
+
+/* the ball an Ask answer pointed to: a still outline (no motion), removed after a moment */
+.jump-target { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

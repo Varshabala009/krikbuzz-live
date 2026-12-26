@@ -3,6 +3,14 @@ import type { BallDto } from '@krikbuzz/shared';
 // Views of balls the page already holds. Nothing here adds runs: totals always come from the
 // server's score on the ball; these only pick out and label balls.
 
+/**
+ * The ball allowed to animate: one that arrived on its own while live. A replayed or caught-up
+ * batch (or a single ball applied while still catching up) gets 0, so nothing flashes.
+ */
+export function animateSeqFor(applied: readonly BallDto[], live: boolean): number {
+  return applied.length === 1 && live ? (applied[0]?.seq ?? 0) : 0;
+}
+
 export type BallEvent = 'wicket' | 'six' | 'four' | null;
 
 /** The big moments, for event cards and the highlight. A six off a no-ball is still a six. */

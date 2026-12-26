@@ -40,6 +40,13 @@ export function describeBall(ball: BallDto): string {
   return `${who}: ${runs(ball.batterRuns)}.`;
 }
 
+/** What happened, without who bowled to whom: shown until (or instead of) the commentary line. */
+export function resultWords(ball: BallDto): string {
+  const text = describeBall(ball);
+  const who = `${ball.bowler} to ${ball.striker}: `;
+  return text.startsWith(who) ? text.slice(who.length) : text;
+}
+
 const runs = (n: number) => `${n} run${n === 1 ? '' : 's'}`;
 
 /** "45/3" */

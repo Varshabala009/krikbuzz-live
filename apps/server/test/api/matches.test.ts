@@ -50,13 +50,32 @@ describeDb('match endpoints', () => {
     });
   });
 
+  describe('GET /api/matches/:id live totals (optional field)', () => {
+    it('gives the over and partnership totals after the latest ball, from the stored balls', async () => {
+      await play(40);
+      const snap = (await get('/api/matches/demo')).json();
+      const balls: BallDto[] = (await get('/api/matches/demo/balls?since=0')).json().balls;
+      const last = balls.at(-1)!;
+      const innings = balls.filter((b) => b.cycle === last.cycle && b.innings === last.innings);
+      const over = innings.filter((b) => b.over === last.over);
+      const lastWicket = innings.map((b) => b.wicket !== null).lastIndexOf(true);
+      const since = innings.slice(lastWicket + 1);
+      const sum = (bs: BallDto[]) => bs.reduce((n, b) => n + b.totalRuns, 0);
+      expect(snap.live).toEqual({
+        seq: last.seq, innings: last.innings,
+        over: { over: last.over, runs: sum(over), legalBalls: over.filter((b) => b.legal).length },
+        partnership: { runs: sum(since), balls: since.filter((b) => b.legal).length },
+      });
+    });
+  });
+
   describe('GET /api/matches/:id', () => {
     it('gives an empty snapshot before the first ball', async () => {
       const res = await get('/api/matches/demo');
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({
         id: 'demo', title: 'Coastal Comets vs Highland Hawks', simulated: true, maxOvers: 20,
-        latestSeq: 0, oldestSeq: null, cycle: null, score: null,
+        latestSeq: 0, oldestSeq: null, cycle: null, score: null, live: null,
       });
     });
 

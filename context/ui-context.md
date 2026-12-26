@@ -8,24 +8,24 @@ Design for a 360 px wide phone first. Add the two-column layout at 1024 px and a
 
 ## Colors
 
-All components must use these tokens. No hardcoded hex values in components. Check contrast with a tool before finalising: body text needs at least 4.5:1 and large text and UI icons at least 3:1.
+All components must use these tokens. No hardcoded hex values in components. Measured ratios are listed in `apps/web/src/index.css`. Check contrast with a tool before finalising: body text needs at least 4.5:1 and large text and UI icons at least 3:1.
 
 | Role | CSS Variable | Value |
 | --- | --- | --- |
-| Page background | `--bg-base` | `#0B1220` |
-| Surface | `--bg-surface` | `#121C30` |
-| Raised surface | `--bg-raised` | `#1A2742` |
-| Primary text | `--text-primary` | `#F2F5FA` |
-| Muted text | `--text-muted` | `#A9B4C8` |
-| Primary accent (live, actions) | `--accent-primary` | `#2DD4A7` |
+| Page background | `--bg-page` (Tailwind `page`; never `base`, which clashes with `text-base`) | `#080F1D` |
+| Surface (cards) | `--bg-surface` | `#111D30` |
+| Raised surface | `--bg-raised` | `#1B2A42` |
+| Primary text | `--text-primary` | `#F1F5F9` |
+| Muted text | `--text-muted` | `#94A3B8` |
+| Primary accent (live, actions) | `--accent-primary` | `#2DD4BF` |
 | Text on accent | `--text-on-accent` | `#04130E` |
-| Border | `--border-default` | `#2A3956` |
+| Border and icons | `--border-default` | `#64748B` |
 | Focus ring | `--focus-ring` | `#8AB4FF` |
-| Error | `--state-error` | `#FF6B6B` |
+| Error | `--state-error` | `#FF7A7A` |
 | Success | `--state-success` | `#3DDC97` |
 | Warning (stale, reconnecting) | `--state-warning` | `#F5B942` |
-| Info (catching up) | `--state-info` | `#6EA8FF` |
-| Wicket highlight | `--event-wicket` | `#FF5A6E` |
+| Info (catching up) | `--state-info` | `#7DB2FF` |
+| Wicket highlight | `--event-wicket` | `#FB526D` |
 | Boundary highlight | `--event-boundary` | `#F5B942` |
 
 ## Typography
@@ -55,7 +55,7 @@ Tailwind CSS only. No component library, so every component is small and explain
 
 ## Layout Patterns
 
-- **Mobile:** one column. A sticky score header (score, overs, run rate, status badge) stays at the top at all times. Below it: the call tracker, then the ball feed. Chat, Ask, Predict and Leaderboard are tabs at the bottom of the screen.
+- **Mobile:** one column. A sticky scoreboard (score, overs, run rate, status badge) stays at the top at all times, with the tabs (Balls, Predict, Chat, Ask, Leaders) directly under it in the same sticky block. Nothing is fixed at the bottom, so nothing covers the score or the newest ball (changed Sat 26 Dec 2026 by the author's redesign brief).
 - **Sheets:** sign-up, replay and panels open as a bottom sheet with a visible close button and drag handle. They leave at least the score header visible above them. Nothing covers the score or the newest ball.
 - **Desktop (1024 px and up):** left column is the ball feed, right column holds tabs for chat, Ask, predictions and leaderboard. The score header spans the top.
 - **Replay box:** an inline box directly under the score header. It starts only when the fan taps it, never automatically, and has a Skip button.

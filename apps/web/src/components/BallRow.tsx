@@ -1,5 +1,5 @@
 import type { BallDto, CommentaryDto } from '@krikbuzz/shared';
-import { describeBall, labelOf, outcomeOf } from '../lib/ballText.js';
+import { describeBall, labelOf, outcomeOf, resultWords } from '../lib/ballText.js';
 import type { OutcomeKind } from '../lib/ballText.js';
 import { eventOf } from '../lib/overView.js';
 
@@ -12,44 +12,62 @@ export const CHIP: Record<OutcomeKind, string> = {
 };
 
 const CARD = {
-  wicket: { box: 'border-l-4 border-wicket bg-wicket/10', word: 'WICKET', wordClass: 'text-wicket', flash: 'flash-wicket' },
-  six: { box: 'border-l-4 border-boundary bg-boundary/10', word: 'SIX', wordClass: 'text-boundary', flash: 'flash-boundary' },
-  four: { box: 'border-l-4 border-boundary bg-boundary/5', word: 'FOUR', wordClass: 'text-boundary', flash: 'flash-boundary' },
+  wicket: { box: 'border-l-4 border-l-wicket bg-wicket/10', word: 'WICKET', wordClass: 'text-wicket', flash: 'flash-wicket' },
+  six: { box: 'border-l-4 border-l-boundary bg-boundary/10', word: 'SIX', wordClass: 'text-boundary', flash: 'flash-boundary-soft' },
+  four: { box: 'border-l-4 border-l-boundary bg-boundary/5', word: 'FOUR', wordClass: 'text-boundary', flash: 'flash-boundary-soft' },
 } as const;
 
-/** Small and quiet: who wrote the line, for anyone who wants to know. */
-function SourceTag({ source }: { source: CommentaryDto['source'] }) {
-  return source === 'ai'
-    ? <span className="ml-1.5 text-[12px] not-italic text-muted/70" title="Written by AI from this ball's data, then checked">· AI</span>
-    : <span className="ml-1.5 text-[12px] not-italic text-muted/70" title="Written from a template: the AI was off, slow or its line failed the checks">· auto</span>;
-}
-
 /**
- * One delivery. Fours, sixes and wickets are event cards; the rest are compact rows. The
- * meaning is always in words too, so colour is never the only cue.
+ * One delivery: over.ball, a result chip, bowler to batter once, then one commentary line.
+ * Fours, sixes and wickets are event cards. Only fallback lines are marked ("Auto"); the feed
+ * header says once that the rest is AI commentary. The meaning is always in words too.
  */
 export function BallRow({ ball, isNew, commentary = null }: { ball: BallDto; isNew: boolean; commentary?: CommentaryDto | null }) {
   const outcome = outcomeOf(ball);
   const event = eventOf(ball);
   const card = event ? CARD[event] : null;
+  // "bowler to batter" once: many saved lines already open with both names, so then the line is it
+  const named = commentary !== null && commentary.text.includes(ball.bowler) && commentary.text.includes(ball.striker);
   return (
-    <li className={`flex gap-3 border-b border-line px-4 py-3 ${card ? card.box : ''} ${isNew ? `ball-enter ${card ? card.flash : ''}` : ''}`}>
-      <span className="tabular w-11 shrink-0 pt-1.5 text-[14px] text-muted">{labelOf(ball)}</span>
-      <span className={`tabular flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-1 text-base font-bold ${CHIP[outcome.kind]}`} aria-hidden>
+    <li id={`ball-${ball.seq}`} tabIndex={-1} className={`flex scroll-mt-64 gap-3 border-b border-line/40 px-4 py-2.5 ${card ? card.box : ''} ${isNew ? `ball-enter ${card ? card.flash : ''}` : ''}`}>
+      <span className="tabular w-10 shrink-0 pt-2.5 text-[14px] text-muted">{labelOf(ball)}</span>
+      <span className={`tabular mt-0.5 flex h-10 min-w-10 shrink-0 items-center justify-center rounded-full px-1 text-base font-bold ${CHIP[outcome.kind]}`} aria-hidden>
         {outcome.chip}
       </span>
       <div className="min-w-0 flex-1">
-        {card && <p className={`text-[13px] font-bold tracking-widest ${card.wordClass}`} aria-hidden>{card.word}</p>}
-        <p className={`text-base ${card ? 'font-semibold' : ''}`}>{describeBall(ball)}</p>
-        {/* the line comes a moment after the ball; until then the row is complete without it */}
-        {commentary && (
-          <p className="mt-1 text-base italic text-primary/85">
-            {commentary.text}
-            <SourceTag source={commentary.source} />
+        <span className="sr-only">{describeBall(ball)}</span>
+        {(card || !named) && (
+          <p className="text-[14px] text-muted" aria-hidden>
+            {card && <span className={`mr-2 font-bold tracking-wider ${card.wordClass}`}>{card.word}</span>}
+            {!named && <>{ball.bowler} to {ball.striker}</>}
           </p>
         )}
-        <p className="tabular mt-0.5 text-[13px] text-muted">{ball.score.runs}/{ball.score.wickets} after {ball.score.overs}</p>
+        {commentary ? (
+          <p className="text-base">
+            {commentary.text}
+            {commentary.source === 'template' && (
+              <span className="ml-2 rounded border border-line px-1 align-middle text-[12px] text-muted" title="A fallback line from a template: the AI line was not ready or failed the checks">Auto</span>
+            )}
+          </p>
+        ) : (
+          // the line comes a moment after the ball; until then, the plain result
+          <p className="text-base" aria-hidden>{resultWords(ball)}</p>
+        )}
       </div>
+    </li>
+  );
+}
+
+/** The short summary at the end of an over (or innings): the server's score after its last ball. */
+export function OverEndRow({ ball }: { ball: BallDto }) {
+  const s = ball.score;
+  const inningsOver = s.status !== 'in_progress';
+  return (
+    <li className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-line bg-raised px-4 py-2 text-[15px]">
+      <span className="font-semibold">{inningsOver ? `End of innings ${ball.innings}` : `End of over ${ball.over + 1}`}</span>
+      <span className="tabular">
+        {s.runs}/{s.wickets} <span className="text-muted">({s.overs}) · CRR</span> {s.runRate.toFixed(2)}
+      </span>
     </li>
   );
 }

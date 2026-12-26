@@ -208,6 +208,34 @@ describe('FeedClient: reconnect', () => {
     expect(h.client.current.connection).toBe('live');
   });
 
+  it('after a reconnect, reports the balls recovered, only once the replay is complete and in order', async () => {
+    const h = harness();
+    await h.client.start();
+    h.socket().hello(0);
+    [1, 2].forEach((s) => h.socket().ball(s));
+    expect(h.client.current.caughtUp).toBeNull(); // the first connect is not a recovery
+    h.socket().drop();
+    h.runTimers();
+    h.socket().hello(5);
+    [3, 4].forEach((s) => h.socket().ball(s));
+    expect(h.client.current.caughtUp).toBeNull(); // still replaying: not yet checked
+    h.socket().ball(5);
+    expect(h.client.current.caughtUp).toMatchObject({ recovered: 3, missing: 0 });
+  });
+
+  it('counts balls deleted by retention while away as missing, not recovered', async () => {
+    const h = harness();
+    await h.client.start();
+    h.socket().hello(0);
+    h.socket().ball(1);
+    h.socket().drop();
+    h.runTimers();
+    h.socket().hello(6);
+    h.socket().send({ type: 'gap', oldestSeq: 5 });
+    [5, 6].forEach((s) => h.socket().ball(s));
+    expect(h.client.current.caughtUp).toMatchObject({ recovered: 2, missing: 3 });
+  });
+
   it('waits longer after each failed attempt (backoff), capped at 15 s', async () => {
     const h = harness();
     await h.client.start();

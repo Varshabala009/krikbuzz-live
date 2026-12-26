@@ -51,6 +51,30 @@ describeDb('startServer', { timeout: REAL_TIME_TEST_TIMEOUT_MS }, () => {
     expect(await count()).toBe(afterStop);
   });
 
+  it('extras commentary carries the live totals after its ball; the plain /ws still sends only balls', async () => {
+    db = await freshDatabase();
+    started = await startServer({ DATABASE_URL: db.url, JWT_SECRET: TEST_JWT_SECRET, MIGRATE_ON_START: 'false', SIM_INTERVAL_MS: '500' });
+    await started.app.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = started.app.server.address() as { port: number };
+    const { WebSocket } = await import('ws');
+    const collect = (query: string) => {
+      const got: { type: string; seq?: number; live?: { seq: number } }[] = [];
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?matchId=demo${query}`);
+      ws.on('message', (d) => got.push(JSON.parse(String(d))));
+      return { got, ws };
+    };
+    const plain = collect('');
+    const extras = collect('&extras=1');
+    await wait(2500);
+    plain.ws.close();
+    extras.ws.close();
+
+    expect(new Set(plain.got.map((m) => m.type))).toEqual(new Set(['ball']));
+    const lines = extras.got.filter((m) => m.type === 'commentary');
+    expect(lines.length).toBeGreaterThan(0);
+    for (const m of lines) expect(m.live?.seq).toBe(m.seq);
+  });
+
   it('resumes from the stored balls after a restart', async () => {
     db = await freshDatabase();
     const env = { DATABASE_URL: db.url, JWT_SECRET: TEST_JWT_SECRET, MIGRATE_ON_START: 'false', SIM_INTERVAL_MS: '500' };

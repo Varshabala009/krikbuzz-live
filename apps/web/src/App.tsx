@@ -17,7 +17,7 @@ export function App() {
         Skip to the ball feed
       </a>
       <nav aria-label="Account" className="mx-auto flex max-w-7xl items-center justify-between px-4 py-2">
-        <span className="font-semibold">Krikbuzz Live</span>
+        <span className="min-w-0"><span className="block font-semibold">Krikbuzz Live</span><span className="block text-[13px] text-muted">Never miss a ball. Every answer shows its working.</span></span>
         {session ? (
           <span className="flex items-center gap-2 text-base">
             <span className="text-muted">Signed in as <span className="text-primary">{session.user.name}</span>{session.user.role === 'admin' && ' (admin)'}</span>
@@ -26,7 +26,7 @@ export function App() {
             </button>
           </span>
         ) : (
-          <button type="button" onClick={() => setAuthOpen(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-line px-3 text-base font-medium">
+          <button type="button" onClick={() => setAuthOpen(true)} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-line px-3 text-base font-medium">
             <LogIn className="h-4 w-4" aria-hidden /> Sign in
           </button>
         )}

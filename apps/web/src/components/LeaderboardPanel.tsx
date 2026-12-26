@@ -4,12 +4,18 @@ import { api } from '../lib/api.js';
 import { EmptyState, ErrorState, Skeleton } from './States.js';
 
 /** Totals from the server (user_points); reloaded when an over ends. Ties share a rank. */
-export function LeaderboardPanel({ matchId, overKey, myUserId }: { matchId: string; overKey: string; myUserId: number | null }) {
+export function LeaderboardPanel({ matchId, overKey, myUserId, onPredict }: { matchId: string; overKey: string; myUserId: number | null; onPredict?: () => void }) {
   const board = useResource(() => api<LeaderboardDto>(`/api/matches/${encodeURIComponent(matchId)}/leaderboard`), overKey);
   if (board.loading && !board.data) return <Skeleton rows={4} label="Loading the leaderboard" />;
   if (board.error && !board.data) return <ErrorState title="Could not load the leaderboard" message={board.error} onRetry={board.reload} />;
   const rows = board.data?.leaderboard ?? [];
-  if (rows.length === 0) return <EmptyState title="No points yet">Points appear here after the first predicted over ends.</EmptyState>;
+  if (rows.length === 0) {
+    return (
+      <EmptyState title="No points yet" action={onPredict ? { label: 'Make a pick', onClick: onPredict } : undefined}>
+        Fans get on the board by predicting an over: 10 points for the right range, 3 for the one next to it. Points appear when that over ends.
+      </EmptyState>
+    );
+  }
   return (
     <div className="p-4">
       <table className="w-full text-base">

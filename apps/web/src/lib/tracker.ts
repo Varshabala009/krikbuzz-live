@@ -1,21 +1,10 @@
 import { bucketRange } from '@krikbuzz/shared';
-import type { BallDto, Bucket } from '@krikbuzz/shared';
+import type { Bucket } from '@krikbuzz/shared';
 
+/** Runs and legal balls so far in one over: the server's totals (the browser never adds them up). */
 export interface OverProgress {
   runs: number;
   legalBalls: number;
-}
-
-/** Runs and legal balls so far in one over, from the balls in the feed (server totals, not guesses). */
-export function overProgress(balls: readonly BallDto[], over: { cycle: number; innings: number; over: number }): OverProgress {
-  let runs = 0;
-  let legalBalls = 0;
-  for (const b of balls) {
-    if (b.cycle !== over.cycle || b.innings !== over.innings || b.over !== over.over) continue;
-    runs += b.totalRuns;
-    if (b.legal) legalBalls++;
-  }
-  return { runs, legalBalls };
 }
 
 /**

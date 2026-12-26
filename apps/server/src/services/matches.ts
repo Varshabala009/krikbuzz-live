@@ -3,6 +3,7 @@ import type { BallsPage, MatchDto, SnapshotDto } from '@krikbuzz/shared';
 import type { Pool } from '../db/pool.js';
 import { ballsSince, latestBall, oldestSeq } from '../db/queries/balls.js';
 import * as matches from '../db/queries/matches.js';
+import { liveAt } from './live.js';
 import type { MatchRow } from '../db/queries/matches.js';
 
 export type { BallsPage, MatchDto, SnapshotDto } from '@krikbuzz/shared';
@@ -20,12 +21,14 @@ export async function getSnapshot(pool: Pool, id: string): Promise<SnapshotDto |
   const match = await matches.findMatch(pool, id);
   if (!match) return null;
   const [latest, oldest] = await Promise.all([latestBall(pool, id), oldestSeq(pool, id)]);
+  const live = latest ? await liveAt(pool, id, latest.seq) : null;
   return {
     ...toMatchDto(match),
     latestSeq: latest?.seq ?? 0,
     cycle: latest?.cycle ?? match.cycle,
     oldestSeq: oldest,
     score: latest ? scoreOf(latest.state) : null,
+    live,
   };
 }
 

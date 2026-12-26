@@ -509,3 +509,23 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - the checks rejected a correct "six" struck off a no-ball, and correct "four leg-byes". The precompute run's leftover failures showed it, and the boundary rule now covers both cases;
 - the CLI's `--max-calls` limit was checked only before a batch, not before its retries, so it made 46 calls against a limit of 45. Fixed;
 - Gemini often answered 503 (overloaded); the CLI now waits 20 s and retries once.
+
+## Match screen redesign (Sat 26 Dec 2026)
+
+**What the AI did:**
+- found the cause of the near-black text, a colour token named `base` that collided with Tailwind's `text-base`, which the AI itself had introduced in the previous commit by switching small text to `text-base`;
+- set the new palette and measured every ratio with a script;
+- audited the running page in headless Edge (computed colours of every visible text element, overflow, header height);
+- added the server's optional `live` totals and rebuilt the scoreboard, prediction card, feed, layout, catch-up notice and Ask working.
+
+**Where it was checked rather than trusted:**
+- the contrast audit ran on the real page, not only on the token table. It caught a regression the token table could not: an unlayered `button` rule beating `text-on-accent` (1.70:1 on "Sign in to predict");
+- the 3 Ask examples were sent to the running server first, and all came back as code-computed answers;
+- screenshots at 360, 768 and 1280 px showed the saved AI lines already name the bowler and batter, so the row no longer repeats them.
+
+**Where AI was not used:** no new commentary lines were generated, and the saved ones were not edited.
+
+**What the AI got wrong, and how it was caught:**
+- the `button { color: inherit }` rule, caught by the audit;
+- a second headless Edge started on the same debugging port as a running capture, which hung it. The capture was stopped and rerun;
+- one `git diff --stat` was run during a task that said "no git commands" (read-only, but against the instruction).

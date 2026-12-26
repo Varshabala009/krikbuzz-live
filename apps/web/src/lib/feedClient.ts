@@ -17,6 +17,12 @@ export interface FeedView {
   /** epoch ms when the score was last confirmed current (a ball, hello or heartbeat) */
   confirmedAt: number | null;
   offline: boolean;
+  /**
+   * After a reconnect, once live again: how many balls were recovered, and how many could not
+   * be (deleted by retention). Set only after every ball up to the server's latest has been
+   * applied in seq order, so "none missing" is checked, not assumed. null until then.
+   */
+  caughtUp: { recovered: number; missing: number; at: number } | null;
 }
 
 /** The parts of a WebSocket this client uses, so tests can drive a fake one. */
@@ -57,7 +63,9 @@ const MAX_BACKOFF_MS = 15_000;
  * - on a lost socket, reconnect with backoff and jitter; the score is never guessed.
  */
 export class FeedClient {
-  private view: FeedView = { phase: 'loading', error: null, feed: emptyFeed(0, null, null), connection: 'connecting', confirmedAt: null, offline: false };
+  private view: FeedView = { phase: 'loading', error: null, feed: emptyFeed(0, null, null), connection: 'connecting', confirmedAt: null, offline: false, caughtUp: null };
+  /** set when a live connection is lost: the last seq we had, and balls skipped since */
+  private recovery: { from: number; skipped: number } | null = null;
   private readonly listeners = new Set<(view: FeedView) => void>();
   private socket: SocketLike | null = null;
   private attempts = 0;
@@ -100,6 +108,8 @@ export class FeedClient {
       this.catchingUp = false;
       this.hasConnected = false;
       this.replayTarget = 0;
+      this.recovery = null;
+      this.set({ caughtUp: null });
       this.set({ phase: 'ready', feed: emptyFeed(startSeq, snapshot.score, snapshot.cycle), confirmedAt: this.deps.now() });
       this.connect();
     } catch (error) {
@@ -153,6 +163,7 @@ export class FeedClient {
   private onLost(): void {
     this.socket = null;
     if (this.stopped) return;
+    if (this.hasConnected && this.recovery === null) this.recovery = { from: this.view.feed.lastSeq, skipped: 0 };
     this.set({ connection: this.view.offline ? 'stale' : 'reconnecting' });
     this.armStaleTimer();
     const delay = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** this.attempts) * (0.5 + this.deps.random() / 2);
@@ -185,7 +196,10 @@ export class FeedClient {
         return;
       case 'gap':
         // balls after our lastSeq were deleted by retention: continue from the oldest kept
-        if (message.oldestSeq > this.view.feed.lastSeq + 1) this.set({ feed: { ...this.view.feed, lastSeq: message.oldestSeq - 1 } });
+        if (message.oldestSeq > this.view.feed.lastSeq + 1) {
+          this.skip(message.oldestSeq - 1 - this.view.feed.lastSeq);
+          this.set({ feed: { ...this.view.feed, lastSeq: message.oldestSeq - 1 } });
+        }
         return;
       case 'hb':
         if (message.seq > this.view.feed.lastSeq) void this.catchUp();
@@ -224,6 +238,7 @@ export class FeedClient {
     try {
       const page = await this.deps.fetchBalls(this.view.feed.lastSeq);
       if (generation !== this.generation) return;
+      if (page.oldestSeq !== undefined && page.oldestSeq > this.view.feed.lastSeq + 1) this.skip(page.oldestSeq - 1 - this.view.feed.lastSeq);
       const fetched = applyBatch(this.view.feed, page.balls, page.oldestSeq);
       const buffered = applyBatch(fetched.state, this.buffer);
       this.buffer = [];
@@ -250,6 +265,16 @@ export class FeedClient {
   private confirmed(): void {
     this.clearStaleTimer();
     this.set({ confirmedAt: this.deps.now(), connection: this.connectionNow() });
+    // live again after a loss: the replay reached the server's latest seq, in order
+    if (this.recovery && this.view.connection === 'live') {
+      const { from, skipped } = this.recovery;
+      this.recovery = null;
+      this.set({ caughtUp: { recovered: Math.max(0, this.view.feed.lastSeq - from - skipped), missing: skipped, at: this.deps.now() } });
+    }
+  }
+
+  private skip(n: number): void {
+    if (this.recovery && n > 0) this.recovery.skipped += n;
   }
 
   private connectionNow(): Connection {

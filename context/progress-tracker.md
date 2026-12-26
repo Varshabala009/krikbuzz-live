@@ -316,6 +316,25 @@ Update this file after every meaningful implementation change.
   - **Tests:** `test/ai/precomputed.test.ts` (12), including a full covered match with 0 live calls, a hash mismatch, and a restart with backfill. There are also 2 new check tests.
   - **Checks run:** `npm test` twice, both runs shared 118, server 398, web 53, all passed (server about 108 s with 2 workers). Typecheck and build exit 0.
 
+- **Commentary seed fix (Sat 26 Dec 2026, commit 78d5510).** A loop started before the lines file existed kept its uncovered seed, so every ball got a template line. With saved lines present, the simulator now ends such a loop at its next play (like a reset; seq goes on). 2 tests.
+
+- **Match screen redesign, stages 1 and 2 (Sat 26 Dec 2026, not committed).**
+  - **Contrast, the real cause:** the colour token for the page background was named `base`, so Tailwind compiled every `text-base` (16 px) as page-coloured text. It is renamed `page`. New palette in `apps/web/src/index.css`; every ratio is listed there (text 17.48 on page, secondary text 6.59 on cards, borders 3.55). A second bug of the same family: an unlayered `button { color: inherit }` beat utility classes. It is now in `@layer base`. A browser audit (headless Edge) of every tab at 360 px and the wide layout found 0 text below 4.5:1.
+  - **Scoreboard:** four rows. Row 1: teams, innings, simulated tag, status. Row 2: score, overs, CRR, plus target, RRR and "Need X from Y balls" in a chase. Row 3: batters, bowler, partnership. Row 4: this over as chips. 187 px at 360 (was 246), 150 px at 1280 (was 162).
+  - **New optional server field `live`:** the over's runs and legal balls, and the partnership, worked out on the server from stored balls (`apps/server/src/services/live.ts`). It goes on `GET /api/matches/:id` and on extras `commentary` messages only; the plain `/ws` still sends only `ball` (tested in `start.test.ts`). The browser's old over-run summing in `lib/tracker.ts` was removed.
+  - **Prediction card:** open, saved, locked, scored and void states. Three large choices with icon and text. Points from `EXACT_POINTS` and `ADJACENT_POINTS`. "Locks when over N starts, K balls left" from server state. The real leaderboard position is shown, with no movement, because no history is kept. The server-side lock is proved by `apps/server/test/predictions/predictions.test.ts:102`.
+  - **Feed:** over.ball, a chip, bowler to batter once (left out when the saved line already names both), one line, an "Auto" tag only on template lines, one "AI commentary" label, and an end-of-over summary instead of the score on every ball.
+  - **Layout:** on a phone, the sticky scoreboard and tabs sit at the top with no bottom bar. When wide, the feed is on the left; the prediction card, then Chat / Ask / Leaders, on the right. No sideways scroll at 360, 768 or 1280.
+  - **Stage 2:**
+    - highlights: a wicket under 1 s, boundaries smaller, a soft change on other balls; never on replayed balls (`animateSeqFor`), and off with reduced motion;
+    - the "Caught up: N balls recovered, none missing" notice, set only after the replay reaches the server's latest seq in order, with balls deleted by retention counted as missing;
+    - Ask shows "How this was worked out" with tappable source balls that jump to the feed, plus 3 checked example questions;
+    - actionable empty states for the leaderboard, picks and chat.
+  - **Tests:** web 71 (was 60), server 405 (was 400), shared 118. Typecheck and build pass.
+  - **Not checked:** the signed-in prediction states in a browser (the database is hosted, so no test account was made); a real screen reader; real phones.
+
+- **Crash on a dropped database connection, fixed (Sat 26 Dec 2026, not committed).** The local server died with an unhandled `ECONNRESET` from the hosted database: the pool's `error` listener covers only idle connections, and a connection that drops while checked out emits `error` on its client. `createPoolFromConfig` now adds the same listener to every client on `connect`. `test/db/pool.test.ts` terminates a checked-out connection with `pg_terminate_backend`; it fails without the fix (an unhandled error) and passes with it. Server tests: 406.
+
 ## In Progress
 
 - Nothing.
@@ -394,6 +413,10 @@ Optional, only after U17 prerequisites are green: Redis two-instance fan-out, AI
 - [ ] Confirm `argon2` installs from its prebuilt binary on the host's Linux. If it doesn't, switch to the agreed fallback, `bcryptjs`.
 
 ## Known Limitations
+
+- Some saved AI lines repeat the score ("…, score 70/1"). The lines are saved data and were not edited, so the feed can still show a score inside a line, even though rows no longer print it.
+- The partnership shows "…" for about half a second after each ball, until the server's totals for that ball arrive with its commentary message. An old value is never shown.
+- The scoreboard cannot say which team is batting: the score carries no team.
 
 - Penalty runs are not modelled in v1. The simulator never produces them and the engine has no event for them.
 - Overthrows, retired hurt or out, obstructing the field, timed out, handled the ball and hit the ball twice are out of scope.

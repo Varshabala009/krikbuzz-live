@@ -76,7 +76,7 @@ export function AuthSheet({ open, onClose, onSignedIn, reason }: Props) {
         {field('email', 'Email', { type: 'email', value: email, onChange: (e) => setEmail(e.target.value), autoComplete: 'email', maxLength: 254 })}
         {field('password', 'Password', { type: 'password', value: password, onChange: (e) => setPassword(e.target.value), autoComplete: mode === 'signup' ? 'new-password' : 'current-password', maxLength: 128 })}
         {formError && <p role="alert" className="text-base text-error">{formError}</p>}
-        <button type="submit" disabled={busy} className="min-h-11 w-full rounded-md bg-accent font-semibold text-on-accent disabled:opacity-60">
+        <button type="submit" disabled={busy} className="min-h-11 w-full rounded-md bg-accent font-semibold text-on-accent disabled:cursor-not-allowed disabled:bg-raised disabled:text-muted">
           {busy ? 'Please wait…' : mode === 'signup' ? 'Sign up' : 'Log in'}
         </button>
       </form>

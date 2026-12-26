@@ -12,12 +12,17 @@ export function Skeleton({ rows = 5, label }: { rows?: number; label: string }) 
   );
 }
 
-export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: { label: string; onClick: () => void } }) {
   return (
     <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
       <Inbox className="h-6 w-6 text-muted" aria-hidden />
       <p className="font-semibold">{title}</p>
       {children && <div className="text-base text-muted">{children}</div>}
+      {action && (
+        <button type="button" onClick={action.onClick} className="mt-1 min-h-11 rounded-md border border-accent px-4 font-semibold text-accent">
+          {action.label}
+        </button>
+      )}
     </div>
   );
 }

@@ -24,17 +24,17 @@ describe('StatusBadge says the state in words, not only colour', () => {
 
 describe('ScoreHeader', () => {
   it('shows the score with a spoken label, overs, run rate and the simulated tag', () => {
-    const out = html(<ScoreHeader title="A vs B" score={score(45, 40, { wickets: 3, runRate: 6.75 })} balls={[]} newestSeq={0} connection="live" confirmedAt={0} offline={false} />);
+    const out = html(<ScoreHeader title="A vs B" score={score(45, 40, { wickets: 3, runRate: 6.75 })} balls={[]} live={null} newestSeq={0} connection="live" confirmedAt={0} offline={false} />);
     expect(out).toContain('45/3');
     expect(out).toContain('aria-label="45 runs for 3 wickets"');
     expect(out).toContain('(6.4)');
-    expect(out).toContain('Run rate');
+    expect(out).toContain('CRR');
     expect(out).toContain('6.75');
-    expect(out).toContain('Simulated');
+    expect(out).toContain('Simulated match');
   });
 
   it('says it is waiting before the first ball instead of showing a made-up 0/0', () => {
-    expect(html(<ScoreHeader title="A vs B" score={null} balls={[]} newestSeq={0} connection="connecting" confirmedAt={null} offline={false} />)).toContain('Waiting for the first ball');
+    expect(html(<ScoreHeader title="A vs B" score={null} balls={[]} live={null} newestSeq={0} connection="connecting" confirmedAt={null} offline={false} />)).toContain('Waiting for the first ball');
   });
 });
 
@@ -58,16 +58,16 @@ describe('Feed and states', () => {
 describe('prediction panels, first render', () => {
   it('asks a guest to sign in before predicting', async () => {
     const { PredictPanel } = await import('../src/components/PredictPanel.js');
-    const out = html(<PredictPanel matchId="demo" session={null} overKey="k" balls={[]} onSignIn={() => undefined} />);
+    const out = html(<PredictPanel matchId="demo" session={null} overKey="k" balls={[]} live={null} onSignIn={() => undefined} />);
     expect(out).toContain('Sign in to predict');
-    expect(out).toContain('10 points for the right range, 3 for a neighbouring one');
+    expect(out).toContain('10 points for the right range, 3 for the one next to it');
   });
 
   it('shows a loading state for a signed-in fan and for the leaderboard', async () => {
     const { PredictPanel } = await import('../src/components/PredictPanel.js');
     const { LeaderboardPanel } = await import('../src/components/LeaderboardPanel.js');
     const session = { token: 't', user: { id: 1, email: 'a@example.com', name: 'A', role: 'fan' as const } };
-    expect(html(<PredictPanel matchId="demo" session={session} overKey="k" balls={[]} onSignIn={() => undefined} />)).toContain('Loading the open over');
+    expect(html(<PredictPanel matchId="demo" session={session} overKey="k" balls={[]} live={null} onSignIn={() => undefined} />)).toContain('Loading the open over');
     expect(html(<LeaderboardPanel matchId="demo" overKey="k" myUserId={1} />)).toContain('Loading the leaderboard');
   });
 });

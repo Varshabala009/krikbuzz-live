@@ -51,8 +51,11 @@ export function withoutSslParams(connectionString: string): string {
 }
 
 /**
- * One pool for the whole server. An idle connection that drops (database restart, network
- * blip) makes pg emit 'error'; without a handler that would crash the process, so it is logged.
+ * One pool for the whole server. A connection that drops (database restart, network blip,
+ * a hosted database resetting it) makes pg emit 'error'; with no listener that crashes the
+ * process. The pool's own 'error' event covers only idle connections, so every client also gets
+ * a listener when it is created: a drop while checked out (inside a transaction) is logged, its
+ * query fails and is retried by its caller, and the server keeps running.
  */
 export function createPool(connectionString: string, onError: (error: Error) => void = console.error, options: DatabaseOptions = {}): pg.Pool {
   return createPoolFromConfig(pgConfig(connectionString, options), onError);
@@ -61,5 +64,6 @@ export function createPool(connectionString: string, onError: (error: Error) => 
 export function createPoolFromConfig(config: pg.PoolConfig, onError: (error: Error) => void = console.error): pg.Pool {
   const pool = new pg.Pool(config);
   pool.on('error', onError);
+  pool.on('connect', (client) => client.on('error', onError));
   return pool;
 }

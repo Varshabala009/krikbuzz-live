@@ -67,10 +67,26 @@ export interface MatchDto {
   cycle: number | null;
 }
 
+/**
+ * Totals the scorecard needs that the score does not carry, worked out on the server from the
+ * stored balls (the browser never adds up runs). Optional: our own endpoint and extras only.
+ */
+export interface LiveDto {
+  /** the ball these totals are after */
+  seq: number;
+  innings: 1 | 2;
+  /** the over of that ball (zero-based): runs in it so far, extras included, and its legal balls */
+  over: { over: number; runs: number; legalBalls: number };
+  /** the current partnership: runs (extras included) and legal balls since the last wicket */
+  partnership: { runs: number; balls: number };
+}
+
 /** GET /api/matches/:id */
 export interface SnapshotDto extends MatchDto {
   oldestSeq: number | null;
   score: ScoreDto | null;
+  /** optional addition for our own app; null before the first ball */
+  live?: LiveDto | null;
 }
 
 /** GET /api/matches/:id/balls */
@@ -104,7 +120,7 @@ export type WsMessage =
   | { type: 'hello'; latestSeq: number; oldestSeq: number | null; cycle: number | null }
   | { type: 'gap'; oldestSeq: number }
   | { type: 'hb'; seq: number }
-  | { type: 'commentary'; seq: number; text: string; source: 'ai' | 'template' }
+  | { type: 'commentary'; seq: number; text: string; source: 'ai' | 'template'; live?: LiveDto }
   | ({ type: 'chat' } & ChatMessageDto);
 
 /** GET /api/matches/:id/predictions/open. `over` in API numbering. */
