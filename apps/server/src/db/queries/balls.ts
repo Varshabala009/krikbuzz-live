@@ -28,7 +28,14 @@ export interface BallRow {
   delivery: Delivery;
   state: MatchState;
   created_at: Date;
+  /** from the commentary table, on reads that join it */
+  commentary_text?: string | null;
+  commentary_source?: 'ai' | 'template' | null;
 }
+
+/** SELECT list for reads that send balls to clients: each ball with its line, if written. */
+export const BALL_WITH_COMMENTARY = `SELECT b.*, c.text AS commentary_text, c.source AS commentary_source
+  FROM balls b LEFT JOIN commentary c ON c.match_id = b.match_id AND c.seq = b.seq`;
 
 /** The columns of one ball, before it has a seq. */
 export interface BallColumns {
@@ -114,7 +121,7 @@ export async function countInCycle(db: Pool | PoolClient, matchId: string, cycle
 
 export async function ballsSince(db: Pool, matchId: string, since: number): Promise<BallRow[]> {
   const { rows } = await db.query<BallRow>(
-    'SELECT * FROM balls WHERE match_id = $1 AND seq > $2 ORDER BY seq', [matchId, since],
+    `${BALL_WITH_COMMENTARY} WHERE b.match_id = $1 AND b.seq > $2 ORDER BY b.seq`, [matchId, since],
   );
   return rows;
 }

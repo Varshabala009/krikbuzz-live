@@ -1,5 +1,6 @@
 import type { BallDto } from '@krikbuzz/shared';
-import { ListOrdered, Target, Trophy } from 'lucide-react';
+import { ListOrdered, MessageCircleQuestion, Target, Trophy } from 'lucide-react';
+import { AskPanel } from '../components/AskPanel.js';
 import { useState } from 'react';
 import { Feed } from '../components/Feed.js';
 import { LeaderboardPanel } from '../components/LeaderboardPanel.js';
@@ -13,13 +14,14 @@ import type { Session } from '../lib/session.js';
 
 const TITLE = 'Coastal Comets vs Highland Hawks';
 
-type TabKey = 'feed' | 'predict' | 'leaderboard';
+type TabKey = 'feed' | 'predict' | 'leaderboard' | 'ask';
 type SideKey = Exclude<TabKey, 'feed'>;
 
 const TABS: readonly TabDef<TabKey>[] = [
   { key: 'feed', label: 'Balls', icon: ListOrdered, mobileOnly: true },
   { key: 'predict', label: 'Predict', icon: Target },
   { key: 'leaderboard', label: 'Leaderboard', icon: Trophy },
+  { key: 'ask', label: 'Ask', icon: MessageCircleQuestion },
 ];
 const SIDE_TABS = TABS.filter((t): t is TabDef<SideKey> => t.key !== 'feed');
 
@@ -34,7 +36,7 @@ function overKeyOf(ball: BallDto | undefined): string {
 }
 
 export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; session: Session | null; onSignIn: () => void }) {
-  const { view, announcement, newestSeq, retry } = useMatchFeed(matchId);
+  const { view, announcement, newestSeq, lines, retry } = useMatchFeed(matchId);
   const { feed } = view;
   const [tab, setTab] = useState<TabKey>('feed');
   // on a wide screen the feed is always on the left, so the right column shows the other tabs
@@ -51,15 +53,16 @@ export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; s
           <h2 className="px-4 pb-1 pt-3 text-base font-semibold">Ball by ball</h2>
           {view.phase === 'loading' && <Skeleton label="Loading the match" />}
           {view.phase === 'error' && <ErrorState title="Could not load the match" message={view.error ?? 'Please try again.'} onRetry={retry} />}
-          {view.phase === 'ready' && <Feed balls={feed.balls} newestSeq={newestSeq} />}
+          {view.phase === 'ready' && <Feed balls={feed.balls} newestSeq={newestSeq} lines={lines} />}
         </section>
 
         <aside className={`rounded-xl lg:sticky lg:top-36 lg:mt-4 lg:block lg:border lg:border-line lg:bg-surface ${tab === 'feed' ? 'hidden' : ''}`}>
           <div className="hidden border-b border-line lg:block">
             <Tabs tabs={SIDE_TABS} active={side} onChange={setTab} idPrefix="side" />
           </div>
-          <div id={`panel-${side}`} role="tabpanel" aria-label={side === 'predict' ? 'Predict' : 'Leaderboard'}>
+          <div id={`panel-${side}`} role="tabpanel" aria-label={SIDE_TABS.find((t) => t.key === side)?.label ?? side}>
             {side === 'predict' && <PredictPanel matchId={matchId} session={session} overKey={overKey} balls={feed.balls} onSignIn={onSignIn} />}
+            {side === 'ask' && <AskPanel matchId={matchId} session={session} />}
             {side === 'leaderboard' && <LeaderboardPanel matchId={matchId} overKey={overKey} myUserId={session?.user.id ?? null} />}
           </div>
         </aside>

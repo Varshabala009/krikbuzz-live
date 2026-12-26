@@ -1,6 +1,7 @@
 import { serializeBall } from '../api/serializeBall.js';
 import type { BallDto } from '../api/serializeBall.js';
 import type { Pool } from '../db/pool.js';
+import { BALL_WITH_COMMENTARY } from '../db/queries/balls.js';
 import type { BallRow } from '../db/queries/balls.js';
 
 /** What a connecting socket learns from the database, all from one snapshot. */
@@ -42,7 +43,7 @@ export function pgReplayStore(pool: Pool): ReplayStore {
         let balls: BallDto[] = [];
         if (since !== null && since < latestSeq) {
           const { rows } = await client.query<BallRow>(
-            'SELECT * FROM balls WHERE match_id = $1 AND seq > $2 AND seq <= $3 ORDER BY seq',
+            `${BALL_WITH_COMMENTARY} WHERE b.match_id = $1 AND b.seq > $2 AND b.seq <= $3 ORDER BY b.seq`,
             [matchId, since, latestSeq],
           );
           balls = rows.map((r) => serializeBall(r));

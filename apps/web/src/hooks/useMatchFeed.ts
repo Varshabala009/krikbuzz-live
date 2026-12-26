@@ -1,6 +1,8 @@
 import type { BallsPage, SnapshotDto } from '@krikbuzz/shared';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { announcementFor } from '../lib/announce.js';
+import { addLine, parseCommentary } from '../lib/commentary.js';
+import type { CommentaryLines } from '../lib/commentary.js';
 import { api } from '../lib/api.js';
 import { FeedClient } from '../lib/feedClient.js';
 import type { Connection, FeedDeps, SocketLike } from '../lib/feedClient.js';
@@ -35,6 +37,8 @@ function browserSocket(url: string): SocketLike {
 export function useMatchFeed(matchId: string) {
   const [announcement, setAnnouncement] = useState('');
   const [newestSeq, setNewestSeq] = useState(0);
+  // commentary arrives after its ball, as its own message; replayed balls already carry theirs
+  const [lines, setLines] = useState<CommentaryLines>(() => new Map());
 
   const client = useMemo(() => {
     const deps: FeedDeps = {
@@ -49,6 +53,10 @@ export function useMatchFeed(matchId: string) {
         const text = announcementFor(balls);
         if (text) setAnnouncement(text);
         setNewestSeq(balls.at(-1)?.seq ?? 0);
+      },
+      onOther: (message) => {
+        const line = parseCommentary(message);
+        if (line) setLines((prev) => addLine(prev, line.seq, { text: line.text, source: line.source }));
       },
     };
     return new FeedClient(deps);
@@ -83,5 +91,5 @@ export function useMatchFeed(matchId: string) {
     setLastConnection(view.connection);
   }, [view.connection, lastConnection]);
 
-  return { view, announcement, newestSeq, retry: () => void client.start() };
+  return { view, announcement, newestSeq, lines, retry: () => void client.start() };
 }

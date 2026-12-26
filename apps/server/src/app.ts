@@ -1,5 +1,8 @@
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
+import type { Ai } from "./ai/adapter.js";
+import { Ai as AiClient } from "./ai/adapter.js";
+import { askRoutes } from "./api/ask.js";
 import { authRoutes } from "./api/auth.js";
 import { registerErrorHandlers } from "./api/errors.js";
 import { healthRoutes } from "./api/health.js";
@@ -24,6 +27,8 @@ export interface AppOptions {
   trustProxy?: false | number;
   /** the built web app's folder (apps/web/dist), or null/absent to serve the API only */
   webRoot?: string | null;
+  /** the LLM adapter for Ask (and later moderation); default: none, so code-only answers */
+  ai?: Ai;
 }
 
 // Building the app is separate from listening so tests can use inject() without a port.
@@ -44,6 +49,8 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     const now = auth.now ? { now: auth.now } : {};
     await app.register(authRoutes, { pool, secret: auth.secret, limits, ...now });
     await app.register(predictionRoutes, { pool, secret: auth.secret, ...now });
+    const ai = options.ai ?? new AiClient({ providers: [], usage: async () => 0, hourlyCap: { commentary: 0, ask: 0, moderation: 0 } });
+    await app.register(askRoutes, { pool, secret: auth.secret, ai, ...now });
     await app.register(simulateRoutes, { pool, secret: auth.secret, limits, simulatorFor: options.simulatorFor ?? (() => null), ...now });
   }
   if (webRoot) await app.register(webAppRoutes, { root: webRoot });

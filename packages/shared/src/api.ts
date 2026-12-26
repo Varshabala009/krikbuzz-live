@@ -43,8 +43,13 @@ export interface BallDto {
   extras: Extras;
   wicket: { type: DismissalKind; playerOut: string; newBatter: string | null } | null;
   score: ScoreDto;
-  /** filled in by U9 */
-  commentary: null;
+  /**
+   * The ball's one commentary line, once written: `ai`, or `template` when the AI was slow,
+   * off or failed its checks. Always null on the live ball message itself (the line is
+   * written after the ball is sent and arrives as a `commentary` message); filled on
+   * GET /balls and on replay.
+   */
+  commentary: { text: string; source: 'ai' | 'template' } | null;
   /**
    * Epoch ms of balls.created_at: the start of the ball's transaction, a few ms before its
    * commit, so a latency measured from it is slightly high, never low. Server clock.
@@ -98,7 +103,8 @@ export type WsMessage =
   | ({ type: 'ball' } & BallDto)
   | { type: 'hello'; latestSeq: number; oldestSeq: number | null; cycle: number | null }
   | { type: 'gap'; oldestSeq: number }
-  | { type: 'hb'; seq: number };
+  | { type: 'hb'; seq: number }
+  | { type: 'commentary'; seq: number; text: string; source: 'ai' | 'template' };
 
 /** GET /api/matches/:id/predictions/open. `over` in API numbering. */
 export interface OpenOversDto {
@@ -134,3 +140,19 @@ export interface PredictionCreatedDto {
 export interface LeaderboardDto {
   leaderboard: { rank: number; userId: number; name: string; points: number }[];
 }
+
+/** POST /api/matches/:id/ask. `answer` is the contract's field; the rest shows the working. */
+export interface AskResponseDto {
+  answer: string;
+  kind: 'answer' | 'clarify' | 'refused';
+  intent: string | null;
+  /** which data the answer covers (the current loop of the match) */
+  scope: string | null;
+  /** how the number was computed, in words */
+  computation: string | null;
+  /** the stored balls the answer came from */
+  evidence: { seq: number; label: string; text: string }[];
+  classifiedBy: 'code' | 'ai' | null;
+}
+
+export type CommentaryDto = NonNullable<BallDto['commentary']>;

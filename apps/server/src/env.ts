@@ -61,6 +61,16 @@ const EnvSchema = z
     ADMIN_PASSWORD: optional(AdminPassword),
     ADMIN_NAME: optional(UserName).transform((v) => v ?? "Admin"),
     TRUST_PROXY: optional(TrustProxy).transform((v) => v ?? false),
+    // AI: both keys are optional. With neither, commentary uses its template line and Ask
+    // answers only what code can match: the app works, just without the model.
+    GEMINI_API_KEY: optional(z.string().min(10)),
+    GEMINI_MODEL: optional(z.string().min(1)).transform((v) => v ?? "gemini-2.5-flash"),
+    GROQ_API_KEY: optional(z.string().min(10)),
+    GROQ_MODEL: optional(z.string().min(1)).transform((v) => v ?? "llama-3.1-8b-instant"),
+    /** hourly caps per kind, shared across instances (ai_usage); beyond them the fallback is used */
+    AI_COMMENTARY_PER_HOUR: optional(z.coerce.number().int().min(0)).transform((v) => v ?? 300),
+    AI_ASK_PER_HOUR: optional(z.coerce.number().int().min(0)).transform((v) => v ?? 60),
+    AI_MODERATION_PER_HOUR: optional(z.coerce.number().int().min(0)).transform((v) => v ?? 300),
   })
   .superRefine((env, ctx) => {
     const hasEmail = env.ADMIN_EMAIL !== undefined;

@@ -1,4 +1,9 @@
 import type { FastifyInstance, FastifyServerOptions } from "fastify";
+import { Ai } from "./ai/adapter.js";
+import type { LlmProvider } from "./ai/adapter.js";
+import { CommentaryWorker } from "./ai/commentaryWorker.js";
+import { providersFromEnv } from "./ai/providers.js";
+import { dbUsageCounter } from "./ai/usage.js";
 import { buildApp } from "./app.js";
 import { loadMigrations, migrate } from "./db/migrate.js";
 import { createPoolFromConfig, pgConfigFromEnv } from "./db/pool.js";
@@ -26,6 +31,8 @@ export interface Started {
   sink: DbSink;
   hub: Hub;
   simulator: Simulator | null;
+  ai: Ai;
+  commentary: CommentaryWorker;
   /** what the admin seed did; "skipped" when ADMIN_EMAIL and ADMIN_PASSWORD are not set */
   adminSeed: SeedOutcome | "skipped";
   /** stops the simulator (waiting for a ball in progress), then the sockets, the app and the pool */
@@ -40,7 +47,13 @@ export interface Started {
  */
 export async function startServer(
   source: Record<string, string | undefined> = process.env,
-  options: { logger?: FastifyServerOptions["logger"]; hub?: Partial<Omit<HubOptions, "store">>; webRoot?: string | null } = {},
+  options: {
+    logger?: FastifyServerOptions["logger"];
+    hub?: Partial<Omit<HubOptions, "store">>;
+    webRoot?: string | null;
+    /** tests pass fake providers (a stalled one, a failing one); default: from the keys in env */
+    aiProviders?: LlmProvider[];
+  } = {},
 ): Promise<Started> {
   const env = loadEnv(source);
   const simConfig = loadSimConfig(source);
@@ -65,14 +78,25 @@ export async function startServer(
 
   // the simulator is created below; the route asks for it at request time
   let simulator: Simulator | null = null;
+  // one adapter for commentary, Ask and moderation; with no key set it is off and every
+  // feature uses its fallback. It logs through the app, which exists by the time it calls.
+  let log: ((message: string) => void) | null = null;
+  const ai = new Ai({
+    providers: options.aiProviders ?? providersFromEnv(env),
+    usage: dbUsageCounter(pool),
+    hourlyCap: { commentary: env.AI_COMMENTARY_PER_HOUR, ask: env.AI_ASK_PER_HOUR, moderation: env.AI_MODERATION_PER_HOUR },
+    log: (message) => log?.(message),
+  });
   const app = await buildApp({
     logger: options.logger ?? false,
     pool,
     auth: { secret: env.JWT_SECRET },
     simulatorFor: (matchId) => (matchId === DEMO_MATCH_ID ? simulator : null),
     trustProxy: env.TRUST_PROXY,
+    ai,
     webRoot: options.webRoot === undefined ? webRootIfBuilt() : options.webRoot,
   });
+  log = (message) => app.log.warn(message);
   // the email and password are never logged
   if (admin) app.log.info(`admin account ${adminSeed}`);
   else app.log.warn("ADMIN_EMAIL and ADMIN_PASSWORD are not set: no admin account, so POST /simulate cannot be used");
@@ -85,6 +109,16 @@ export async function startServer(
   });
   // a DbSink listener runs after each commit, so a ball is never broadcast before it is stored
   sink.onBall((ball) => hub.publish(DEMO_MATCH_ID, ball));
+
+  // commentary is written after the ball is stored and sent: this listener only queues it
+  const commentary = new CommentaryWorker({
+    pool, ai, matchId: DEMO_MATCH_ID,
+    onLine: (line) => hub.publishExtra(DEMO_MATCH_ID, { type: "commentary", ...line }),
+    log: (message, error) => app.log.warn({ err: error }, message),
+  });
+  sink.onBall((ball) => commentary.onBall(ball));
+  // balls stored while the server was down get a template line; this never delays the start
+  void commentary.backfill().catch((error: unknown) => app.log.warn({ err: error }, "commentary backfill failed"));
   attachWebSocket(app.server, hub);
 
   if (env.SIM_ENABLED) {
@@ -100,9 +134,10 @@ export async function startServer(
   }
 
   return {
-    env, app, pool, sink, hub, simulator, adminSeed,
+    env, app, pool, sink, hub, simulator, adminSeed, ai, commentary,
     async stop() {
       await simulator?.stop();
+      await commentary.idle();
       await hub.close();
       await app.close();
       await pool.end();

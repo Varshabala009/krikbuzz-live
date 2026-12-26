@@ -102,6 +102,22 @@ export class Hub {
     }
   }
 
+  /**
+   * A message for our own app only (commentary, chat): sent to live extras sockets, never to
+   * the plain URL, which stays ball-only. A socket still replaying gets the stored line with
+   * its ball instead.
+   */
+  publishExtra(matchId: string, message: { type: string } & Record<string, unknown>): void {
+    const room = this.rooms.get(matchId);
+    if (!room || room.clients.size === 0) return;
+    const text = JSON.stringify(message);
+    for (const client of room.clients) {
+      if (!client.extras || client.state !== 'live' || client.ws.readyState !== OPEN) continue;
+      if (client.ws.bufferedAmount > this.maxBufferedBytes) continue;
+      client.ws.send(text, (error) => { if (error) this.log('websocket send failed', error); });
+    }
+  }
+
   /** Runs the whole life of one socket: check, subscribe, replay, then live. */
   async handleConnection(ws: WebSocket, query: URLSearchParams): Promise<void> {
     ws.on('error', (error) => this.log('websocket error', error));

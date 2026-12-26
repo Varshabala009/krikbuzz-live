@@ -59,6 +59,13 @@ Set these on the host. The values below are examples, not real secrets. The serv
 | `SIM_INTERVAL_MS` | no | `2500` | Gap between simulated balls, 500 to 2800 ms (default 2500). |
 | `SIM_DEV_CONTROLS` | no | `false` | `true` allows pause, resume and reset through `POST /simulate`. Keep `false` (default) in production; `tick` always works. |
 | `MIGRATE_ON_START` | no | `true` | Apply pending migrations at startup (default `true`). The server refuses to start if a migration fails. |
+| `GEMINI_API_KEY` | no | *(from Google AI Studio)* | Turns on AI commentary and AI question classification. Without it (and without `GROQ_API_KEY`), commentary uses template lines and Ask answers what code can match. |
+| `GEMINI_MODEL` | no | `gemini-2.5-flash` | Gemini model name (default `gemini-2.5-flash`). |
+| `GROQ_API_KEY` | no | *(from the Groq console)* | Backup provider, tried after Gemini, or alone. |
+| `GROQ_MODEL` | no | `llama-3.1-8b-instant` | Groq model name (default `llama-3.1-8b-instant`). |
+| `AI_COMMENTARY_PER_HOUR` | no | `300` | Commentary calls to the model per hour (default 300). Beyond it, template lines. |
+| `AI_ASK_PER_HOUR` | no | `60` | Ask classification calls per hour (default 60). Beyond it, code-only matching. |
+| `AI_MODERATION_PER_HOUR` | no | `300` | Chat moderation calls per hour (default 300). |
 
 Used only locally, never on the host: `TEST_DATABASE_URL`, the database for `npm test` and `--spawn`. Each run creates and drops its own schema there.
 

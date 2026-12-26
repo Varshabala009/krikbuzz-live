@@ -194,6 +194,34 @@ Update this file after every meaningful implementation change.
     - smoke test of the built server at 500 ms a ball: the open over was listed, the pick got 201, a second pick 409, the over was scored (8 runs, `0-5` gave 3 points), and the leaderboard showed the fan with 3.
   - **Not done:** `prediction_result` WebSocket messages; the panels reload over REST at each over end instead.
 
+- **U9 AI commentary and U10 Ask the match, with their UI (Sat 26 Dec 2026).**
+  - **AI adapter** (`apps/server/src/ai/adapter.ts`, `providers.ts`, `usage.ts`):
+    - one `Ai.complete(kind, request, timing)` for every model call: each provider tried once, each with its own timeout, inside a total budget; Gemini first, then Groq;
+    - an hourly cap per kind counted atomically in `ai_usage`; null on any failure, so every caller has a fallback;
+    - keys only in env (`GEMINI_API_KEY`, `GROQ_API_KEY`), sent in headers, never logged. **No key is set in `.env` yet**, so locally everything runs on the fallbacks.
+  - **Commentary** (`ai/commentary.ts`, `ai/commentaryWorker.ts`, `db/queries/commentary.ts`):
+    - a DbSink listener that only queues: the ball is stored and sent first, and the line follows;
+    - 2 s budget, then the template line, stored with `source = template`; if more than 3 balls are waiting, the waiting ones get the template at once;
+    - an AI line must be JSON `{line}`, every number must come from the ball, every player name must belong to the ball, and it may not claim a wicket or a boundary that did not happen;
+    - `commentary(match_id, seq)` PK with `ON CONFLICT DO NOTHING`: one final line per ball, and a late one is discarded;
+    - startup backfill writes template lines for balls stored while the server was down;
+    - sent as `{type: "commentary", seq, text, source}` to `extras=1` sockets only (the plain URL stays ball-only); `/balls` and replay carry the stored line in `ball.commentary`.
+  - **Ask** (`ai/ask/intents.ts`, `answers.ts`, `ask.ts`, `db/queries/ask.ts`, `api/ask.ts`):
+    - `POST /api/matches/:id/ask {question}` returns `{answer, kind, intent, scope, computation, evidence, classifiedBy}`;
+    - code-first matching for the score, a batter, the top scorer, a bowler, the best bowler, an over, a range of overs, the last over, wickets and the run rate;
+    - refusals for predictions ("who will win?") and for things outside the match; one clarifying question for missing or ambiguous names;
+    - the model is used only to pick one of those intents when code cannot, and its choice is schema-checked (unknown players are refused). Every number comes from a fixed function over the current cycle's stored balls, using the shared `batterFigures` and `bowlerFigures`;
+    - public; 10 a minute per IP anonymous, 30 a minute per signed-in user; question 1 to 300 characters; body 2 KB (413).
+  - **Web:** the commentary line under each ball with an `AI` or `template` tag; an Ask tab (bottom bar on a phone, right column on desktop) with example questions, answers newest first, and a "How this was worked out" section listing scope, method and the balls used.
+  - **Tests:**
+    - server `test/ai/commentary.test.ts` (14: templates pass the same checks, rejected AI lines, the adapter's fallback, the cap and the timeout), `commentaryWorker.test.ts` (7, including the **30 s LLM stall**: balls stored and sent on time, every line a labelled template), `intents.test.ts` and `ask.test.ts` (top scorer against a separate SQL sum, "who will win?" refused with no model call, the limits);
+    - web `commentary.test.tsx` (6).
+  - **Checks run:**
+    - `npm test`: shared 115, server 320, web 48, all passed;
+    - typecheck and build exit 0;
+    - smoke test of the built server with no AI key at 500 ms a ball: the plain socket got only `ball` (11); the extras socket got `hello`, 11 `ball` and 11 `commentary`; `/balls` had a line on 11 of 11; Ask answered the score, the top scorer and the last over, and refused "Who will win?" and "tell me a joke".
+  - **Not done or not verified:** AI lines against a real provider (no key); innings summary; a `/status` page showing AI usage.
+
 ## In Progress
 
 - Nothing.

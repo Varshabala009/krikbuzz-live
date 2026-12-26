@@ -413,3 +413,30 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - the lock order in `submitPrediction`, against design-spec §6 step 2;
 - `openTargets`, against the first-over rule;
 - in the browser: a pick, the tracker during the over, and points after it.
+
+## U9 AI commentary and U10 Ask the match (Sat 26 Dec 2026)
+
+**What the AI generated:**
+- server `ai/adapter.ts`, `providers.ts`, `usage.ts`, `commentary.ts`, `commentaryWorker.ts`, `ask/intents.ts`, `ask/answers.ts`, `ask/ask.ts`, `api/ask.ts`, `db/queries/aiUsage.ts`, `ask.ts` and `commentary.ts`;
+- the hub's `publishExtra`; the commentary join in `/balls` and replay;
+- web `lib/commentary.ts`, `components/AskPanel.tsx`, and the line in `BallRow`;
+- the tests listed in the tracker.
+
+**Decisions the AI made, for the author to check**
+- **Providers: Gemini, then Groq, both optional.** There was no provider key in `.env` (only a variable named `AI_AGENT`, which the AI did not use because its meaning is unknown). Without a key, the template and code paths run, and the README says so.
+- **The model never writes an Ask number.** It only picks an intent from a fixed list. That is stricter than "the LLM phrases the answer", and it costs some fluency.
+- **The commentary checks reject rather than repair.** An AI line with any number or player name not in the ball is dropped for the template.
+- **Backlog rule:** with more than 3 balls waiting for a line, the waiting balls get the template at once, so a slow model cannot push lines minutes behind the feed.
+- **Backfill writes template lines only**, so a restart spends no AI quota.
+
+**What the AI got wrong, and how it was caught:**
+- the first stall test expected the backlog rule to fire at a 2.5 s tick spacing that the test did not have. It was split into a stall test and a separate backlog test;
+- the intent tests caught "Will Rao score a fifty?" being answered as a batter question, and "how many runs has the batter got" being taken as the team score. Both patterns were fixed;
+- the first smoke run used `SIM_INTERVAL_MS=400`, below the minimum, so the server refused to start. This was a test-script error, not an app bug.
+
+**Tests (run Sat 26 Dec 2026):** `npm test`: shared 115, server 320, web 48, all passed. Typecheck and build exit 0.
+
+**For the author to check by hand:**
+- with a real `GEMINI_API_KEY`: AI lines appear tagged `AI`, and a wrong line falls back to `template`;
+- the refusal wording;
+- the Ask panel with a screen reader (answers are a polite live region).

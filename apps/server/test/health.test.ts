@@ -65,7 +65,7 @@ describe("loadEnv", () => {
   });
 
   it("applies defaults when only DATABASE_URL and JWT_SECRET are set", () => {
-    expect(loadEnv(DB)).toEqual({ ...DB, PORT: 3000, HOST: "0.0.0.0", DATABASE_SSL: false, DB_POOL_MAX: 5, SIM_ENABLED: true, MIGRATE_ON_START: true, ADMIN_NAME: "Admin", TRUST_PROXY: false });
+    expect(loadEnv(DB)).toEqual({ ...DB, PORT: 3000, HOST: "0.0.0.0", DATABASE_SSL: false, DB_POOL_MAX: 5, SIM_ENABLED: true, MIGRATE_ON_START: true, ADMIN_NAME: "Admin", TRUST_PROXY: false, GEMINI_MODEL: "gemini-2.5-flash", GROQ_MODEL: "llama-3.1-8b-instant", AI_COMMENTARY_PER_HOUR: 300, AI_ASK_PER_HOUR: 60, AI_MODERATION_PER_HOUR: 300 });
   });
 
   it("reads SIM_ENABLED and MIGRATE_ON_START as true or false only", () => {
