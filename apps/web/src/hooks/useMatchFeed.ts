@@ -1,0 +1,87 @@
+import type { BallsPage, SnapshotDto } from '@krikbuzz/shared';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { announcementFor } from '../lib/announce.js';
+import { api } from '../lib/api.js';
+import { FeedClient } from '../lib/feedClient.js';
+import type { Connection, FeedDeps, SocketLike } from '../lib/feedClient.js';
+
+const CONNECTION_WORDS: Partial<Record<Connection, string>> = {
+  reconnecting: 'Connection lost. Reconnecting.',
+  stale: 'Score may be out of date.',
+  live: 'Live again.',
+};
+
+function socketUrl(matchId: string, since: number): string {
+  const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+  // extras=1: our app also gets hello, gap and heartbeat messages (the plain URL is balls only)
+  return `${scheme}://${location.host}/ws?matchId=${encodeURIComponent(matchId)}&since=${since}&extras=1`;
+}
+
+/** A real WebSocket behind the small SocketLike interface the FeedClient (and its tests) use. */
+function browserSocket(url: string): SocketLike {
+  const ws = new WebSocket(url);
+  const socket: SocketLike = { onopen: null, onmessage: null, onclose: null, onerror: null, close: () => ws.close() };
+  ws.onopen = () => socket.onopen?.();
+  ws.onmessage = (event) => socket.onmessage?.({ data: event.data });
+  ws.onclose = () => socket.onclose?.();
+  ws.onerror = () => socket.onerror?.();
+  return socket;
+}
+
+/**
+ * The page's one connection to a match: the FeedClient holds the protocol; this hook only
+ * wires it to the browser (WebSocket, fetch, timers, online/offline) and to React.
+ */
+export function useMatchFeed(matchId: string) {
+  const [announcement, setAnnouncement] = useState('');
+  const [newestSeq, setNewestSeq] = useState(0);
+
+  const client = useMemo(() => {
+    const deps: FeedDeps = {
+      fetchSnapshot: () => api<SnapshotDto>(`/api/matches/${encodeURIComponent(matchId)}`),
+      fetchBalls: (since) => api<BallsPage>(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${since}`),
+      openSocket: (since) => browserSocket(socketUrl(matchId, since)),
+      setTimer: (fn, ms) => window.setTimeout(fn, ms),
+      clearTimer: (id) => window.clearTimeout(id as number),
+      now: () => Date.now(),
+      random: () => Math.random(),
+      onApplied: (balls) => {
+        const text = announcementFor(balls);
+        if (text) setAnnouncement(text);
+        setNewestSeq(balls.at(-1)?.seq ?? 0);
+      },
+    };
+    return new FeedClient(deps);
+  }, [matchId]);
+
+  const view = useSyncExternalStore(
+    (listener) => client.subscribe(listener),
+    () => client.current,
+  );
+
+  useEffect(() => {
+    void client.start();
+    const online = () => client.setOffline(false);
+    const offline = () => client.setOffline(true);
+    window.addEventListener('online', online);
+    window.addEventListener('offline', offline);
+    if (!navigator.onLine) client.setOffline(true);
+    return () => {
+      window.removeEventListener('online', online);
+      window.removeEventListener('offline', offline);
+      client.stop();
+    };
+  }, [client]);
+
+  // announce connection changes once each, not on every render
+  const [lastConnection, setLastConnection] = useState<Connection>(view.connection);
+  useEffect(() => {
+    if (view.connection === lastConnection) return;
+    const words = CONNECTION_WORDS[view.connection];
+    // "Live again" only after a real loss, not on the first connect
+    if (words && !(view.connection === 'live' && (lastConnection === 'connecting' || lastConnection === 'catching_up'))) setAnnouncement(words);
+    setLastConnection(view.connection);
+  }, [view.connection, lastConnection]);
+
+  return { view, announcement, newestSeq, retry: () => void client.start() };
+}

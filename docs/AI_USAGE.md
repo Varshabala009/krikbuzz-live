@@ -360,3 +360,32 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - `withoutSslParams` and `pgConfig` in `apps/server/src/db/pool.ts`.
 - The two timeout constants in `apps/server/test/timeouts.ts`, and whether 30 s for the CPU-heavy tests is acceptable.
 - The environment table and deploy steps in `README.md`.
+
+## U11 web shell and sign-in sheet (Sat 26 Dec 2026)
+
+**What the author asked for:** a mobile-first web client served by the same server. It needed signup and login, a live scoreboard, the ball feed, reconnecting with `since`, loading, empty and error states, and keyboard and screen-reader basics, with tests and a commit.
+
+**What the AI generated**
+- `apps/web` (React, Vite, Tailwind):
+  - `lib/feed.ts`, `lib/feedClient.ts`, `lib/api.ts`, `lib/session.ts`, `lib/ballText.ts`, `lib/announce.ts`;
+  - `hooks/useMatchFeed.ts`, `hooks/useSession.ts`;
+  - the components in `components/`, `screens/MatchScreen.tsx` and `App.tsx`.
+- `packages/shared/src/api.ts`: the DTO types moved out of the server.
+- `apps/server/src/webApp.ts` and the not-found change in `api/errors.ts`.
+- Tests: `apps/web/test/*` (38) and `apps/server/test/webApp.test.ts` (5).
+
+**Decisions the AI made, for the author to check**
+- **The protocol lives in a plain class (`FeedClient`) with injected socket, fetch and timers**, not inside a React hook. It can then be tested exactly (backoff delays, buffering during a catch-up) without a browser. The hook only wires the browser to it.
+- **The client always uses `&extras=1`.** It needs `hello` and `hb` to detect a silent gap. The plain URL stays ball-only for test clients.
+- **Component tests render to HTML with `react-dom/server`.** Adding jsdom and Testing Library would have meant two more dependencies. Focus trapping and keyboard use are therefore not covered by automated tests.
+- **Team names aren't shown:** the score DTO has none, so the result text describes the winner by batting order.
+
+**What the AI got wrong, and how it was caught**
+- **Leg-byes read "2 runs leg-byes".** Caught by the `ballText` test before any UI used it.
+- **`text-base` used as a colour.** Tailwind already uses that name for font size. Caught on reading the component back; replaced with `text-on-accent`.
+- **`@fastify/static` v11's `setHeaders` gets a Fastify reply, not a Node response.** The first version called `res.setHeader`, and the server answered 500 at `/`. Caught by the new `webApp` test; the AI then read the package README and used `reply.header` with `cacheControl: false`.
+- **A debugging command hung for 60 s.** A stray `cat > file` with no input waited on stdin. It was stopped and rerun correctly.
+
+**Tests (run Sat 26 Dec 2026):** `npm test` passed: shared 111, server 245, web 38. `npm run typecheck` and `npm run build` exit 0. A smoke test of the built server is described in the tracker.
+
+**For the author to check by hand:** the page on a phone; airplane mode on and off; keyboard-only use of the sign-in sheet; a screen reader on a wicket.

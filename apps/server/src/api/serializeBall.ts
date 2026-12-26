@@ -1,54 +1,10 @@
 import { ballFacts, formatOvers, formatRate, requiredRunRate, runRate } from '@krikbuzz/shared';
-import type { DismissalKind, Extras, InningsEndReason, MatchResult, MatchState, MatchStatus } from '@krikbuzz/shared';
-import type { BallRow, ExtraType } from '../db/queries/balls.js';
+import type { BallDto, MatchState, ScoreDto } from '@krikbuzz/shared';
+import type { BallRow } from '../db/queries/balls.js';
 import { OVER_BASE, toApiOver } from './overBase.js';
 
-/** The score after a ball. Clients show this; they never add runs themselves. */
-export interface ScoreDto {
-  innings: 1 | 2;
-  runs: number;
-  wickets: number;
-  legalBalls: number;
-  /** scoreboard overs from legal balls, e.g. "14.3" */
-  overs: string;
-  runRate: number;
-  target: number | null;
-  required: { runsNeeded: number; ballsLeft: number; rate: number | null } | null;
-  status: MatchStatus;
-  endReason: InningsEndReason | null;
-  result: MatchResult | null;
-  striker: string;
-  nonStriker: string;
-  freeHit: boolean;
-}
-
-export interface BallDto {
-  seq: number;
-  cycle: number;
-  innings: 1 | 2;
-  /** zero-based inside; OVER_BASE is added here */
-  over: number;
-  ballInOver: number;
-  legal: boolean;
-  striker: string;
-  nonStriker: string;
-  bowler: string;
-  batterRuns: number;
-  extraType: ExtraType | null;
-  extraRuns: number;
-  totalRuns: number;
-  /** where the extras went, so "no-ball + 2 leg-byes" is unambiguous */
-  extras: Extras;
-  wicket: { type: DismissalKind; playerOut: string; newBatter: string | null } | null;
-  score: ScoreDto;
-  /** filled in by U9 */
-  commentary: null;
-  /**
-   * Epoch ms of balls.created_at: the start of the ball's transaction, a few ms before its
-   * commit, so a latency measured from it is slightly high, never low. Server clock.
-   */
-  committedAt: number;
-}
+// The shapes live in packages/shared so the web client uses the same definitions.
+export type { BallDto, ScoreDto } from '@krikbuzz/shared';
 
 const round2 = (n: number): number => Number(formatRate(n));
 

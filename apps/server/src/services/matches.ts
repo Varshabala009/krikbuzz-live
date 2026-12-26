@@ -1,30 +1,11 @@
 import { scoreOf, serializeBall } from '../api/serializeBall.js';
-import type { BallDto, ScoreDto } from '../api/serializeBall.js';
+import type { BallsPage, MatchDto, SnapshotDto } from '@krikbuzz/shared';
 import type { Pool } from '../db/pool.js';
 import { ballsSince, latestBall, oldestSeq } from '../db/queries/balls.js';
 import * as matches from '../db/queries/matches.js';
 import type { MatchRow } from '../db/queries/matches.js';
 
-export interface MatchDto {
-  id: string;
-  title: string;
-  simulated: boolean;
-  maxOvers: number;
-  /** 0 when no ball is stored yet */
-  latestSeq: number;
-  cycle: number | null;
-}
-
-export interface SnapshotDto extends MatchDto {
-  oldestSeq: number | null;
-  score: ScoreDto | null;
-}
-
-export interface BallsPage {
-  balls: BallDto[];
-  /** present only when balls after `since` were deleted by retention */
-  oldestSeq?: number;
-}
+export type { BallsPage, MatchDto, SnapshotDto } from '@krikbuzz/shared';
 
 function toMatchDto(m: MatchRow): MatchDto {
   return { id: m.id, title: m.title, simulated: m.simulated, maxOvers: m.max_overs, latestSeq: m.latest_seq ?? 0, cycle: m.cycle };

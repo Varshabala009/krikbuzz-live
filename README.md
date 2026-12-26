@@ -2,7 +2,7 @@
 
 A mobile-first second-screen cricket match centre: live score, ball-by-ball feed, predictions, moderated chat and grounded "Ask the match" answers, built to stay correct on bad networks. The demo match is **simulated**: "Coastal Comets vs Highland Hawks", with fictional players.
 
-> **Status (Sat 26 Dec 2026):** the server is built through U6: scoring engine, migrations, simulator, ball storage, REST reads, WebSocket replay then live, and sign-up, login and admin simulate. There is no web front end yet, and nothing is deployed yet. `context/progress-tracker.md` has the details.
+> **Status (Sat 26 Dec 2026):** the server is built through U6: scoring engine, migrations, simulator, ball storage, REST reads, WebSocket replay then live, and sign-up, login and admin simulate. The web client shows the live score and feed, recovers missed balls, and has sign-in. Predictions, chat, commentary and Ask are not built yet, and nothing is deployed yet. `context/progress-tracker.md` has the details.
 
 ## Requirements
 
@@ -19,6 +19,8 @@ npm run build
 npm run start:local       # reads .env, applies migrations, starts the simulator
 curl http://localhost:3000/api/health   # {"status":"ok"}
 ```
+
+Open http://localhost:3000 for the web app: the server serves `apps/web/dist`, built by `npm run build`. To work on the UI with hot reload, keep the server running and also run `npm run dev -w @krikbuzz/web`, then open http://localhost:5173. It forwards `/api` and `/ws` to port 3000.
 
 `npm start` reads **only** the process environment and never a `.env` file. That is what the host runs. `npm run start:local` is the same server with `.env` loaded first.
 
@@ -124,7 +126,8 @@ The live-link run will be added once the app is deployed.
 ## Layout
 
 ```
-apps/server       Fastify server: REST API, WebSocket hub, simulator, auth
+apps/server       Fastify server: REST API, WebSocket hub, simulator, auth; serves apps/web/dist
+apps/web          React web client: score, feed, reconnect (src/lib/feedClient.ts), sign-in
 packages/shared   scoring engine and shared types
 scripts/          load test and reconnect test
 context/          the spec files this project is built against

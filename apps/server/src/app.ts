@@ -9,6 +9,7 @@ import type { Limits } from "./api/rateLimits.js";
 import { simulateRoutes } from "./api/simulate.js";
 import type { Pool } from "./db/pool.js";
 import type { SimulatorFor } from "./services/simulate.js";
+import { webAppRoutes } from "./webApp.js";
 
 export interface AppOptions {
   /** true for the default logger; tests may pass { stream } to read the log lines */
@@ -20,12 +21,15 @@ export interface AppOptions {
   simulatorFor?: SimulatorFor;
   /** TRUST_PROXY: false, or the number of proxy hops in front of the server */
   trustProxy?: false | number;
+  /** the built web app's folder (apps/web/dist), or null/absent to serve the API only */
+  webRoot?: string | null;
 }
 
 // Building the app is separate from listening so tests can use inject() without a port.
 export async function buildApp(options: AppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? false, trustProxy: trustProxyOption(options.trustProxy ?? false) });
-  registerErrorHandlers(app);
+  const webRoot = options.webRoot ?? null;
+  registerErrorHandlers(app, { webApp: webRoot !== null });
   acceptEmptyJsonBody(app);
   app.decorateRequest("authUser", null);
   // global: false, so only routes that ask for a limit get one (health and the feed never do)
@@ -40,6 +44,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     await app.register(authRoutes, { pool, secret: auth.secret, limits, ...now });
     await app.register(simulateRoutes, { pool, secret: auth.secret, limits, simulatorFor: options.simulatorFor ?? (() => null), ...now });
   }
+  if (webRoot) await app.register(webAppRoutes, { root: webRoot });
   return app;
 }
 

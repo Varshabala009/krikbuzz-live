@@ -136,6 +136,31 @@ Update this file after every meaningful implementation change.
     - **URL conversion:** `https://`, `wss://…/ws`, `http://…/`, `ws://` and `https://…/api/health` were checked by hand against the compiled `baseUrlArg`.
   - **Not verified:** `DATABASE_SSL=true` against a real TLS database (none is available yet), and https/wss against a real TLS server.
 
+- **U11 web shell and the U12 sign-in sheet** (`apps/web`), Sat 26 Dec 2026.
+  - React 19 + Vite 8 + Tailwind 4, served by the server from `apps/web/dist` (`src/webApp.ts`, `@fastify/static`): same origin, so no CORS. A browser GET for HTML outside `/api` and `/ws` gets `index.html`; API callers still get the JSON 404. Hashed assets are cached for a year; `index.html` is sent with `no-cache`.
+  - Ball, score, snapshot and auth shapes moved to `packages/shared/src/api.ts`, so the server and the client share one definition.
+  - `lib/feedClient.ts` `FeedClient` holds the whole recovery protocol, without React:
+    - snapshot first (loading and error states with Retry), then `/ws?since=<last applied>&extras=1`;
+    - a ball is applied only if its seq is last + 1, duplicates are dropped, and the score always comes from the highest-seq ball;
+    - a gap, or a heartbeat ahead of us, buffers live balls, fetches `GET /balls?since=`, applies the result and then the buffer;
+    - reconnects with backoff and jitter (75% of 1, 2, 4 ... s, capped at 15 s);
+    - stale after 10 s without a confirmed update, or at once when the browser is offline;
+    - starts over when a hello reports fewer balls than seen (database reset).
+  - **Screens and components:**
+    - sticky `ScoreHeader`: score, overs, RR, target or chase, a "Simulated match" tag, and a `StatusBadge` showing the state in words and an icon;
+    - newest-first `Feed`;
+    - `Skeleton`, `EmptyState` and `ErrorState`;
+    - `BottomSheet`: focus trap, Escape, focus returned to the opener;
+    - `AuthSheet`: signup and login, labelled fields with errors tied by `aria-describedby`, server errors in words, 429 with its wait time;
+    - a skip link, and a polite live region for wickets, boundaries, over ends, innings ends and connection changes only.
+  - **Tests (`apps/web/test`, 38):** `feed` (7), `feedClient` (15), `ballText` (6) and `components` (10, rendered to HTML). Server `test/webApp.test.ts` (5).
+  - **Checks run:**
+    - `npm test`: shared 111, server 245 (24 files), web 38 (4 files), all passed;
+    - `npm run typecheck` and `npm run build` exit 0;
+    - smoke test of the built server on a temporary schema: `/` 200 `no-cache`, the assets 200 with year-long caching, `/anything` 200, `/api/nope` the JSON 404, and the extras socket sent `hello`, then ball 1 and ball 2.
+  - **Not checked by the AI:** how it looks and behaves in a real browser and on a phone, and screen-reader output. That is for the author.
+  - **Limitation:** the score carries no team names, so the result reads "Side batting first/second won by …".
+
 ## In Progress
 
 - Nothing.
@@ -244,6 +269,12 @@ Optional, only after U17 prerequisites are green: Redis two-instance fan-out, AI
 | `argon2` 0.45 | `apps/server` | Password hashing (argon2id). Installed from prebuilt binaries on Windows with nothing compiled. It hashes on libuv's thread pool, so signups don't block the ball feed. U6 |
 | `jose` 6.3 | `apps/server` | JWT signing and verification, HS256 pinned. Pure JS, no native code. U6 |
 | `@fastify/rate-limit` 11.3 | `apps/server` | Per-route request limits with `Retry-After`, in memory (single instance). It applies at most one of its limiters to a request, so each route has one. U6 |
+| `react`, `react-dom` 19.3 | `apps/web` | The UI library named in `architecture.md` |
+| `vite` 8.4, `@vitejs/plugin-react` 6.4 | `apps/web` dev | Build and dev server from `architecture.md`; the dev server proxies `/api` and `/ws` to port 3000 |
+| `tailwindcss`, `@tailwindcss/vite` 4.3 | `apps/web` dev | Styling from `ui-context.md`; the token colours are mapped in `index.css` |
+| `lucide-react` 1.96 | `apps/web` | Icons named in `ui-context.md`, imported one by one |
+| `@types/react`, `@types/react-dom` 19 | `apps/web` dev | Types under `strict: true` |
+| `@fastify/static` 11.0 | `apps/server` | Serves the built web app from the server, as `architecture.md` says |
 | `@krikbuzz/shared` | `apps/server` | Workspace link to the engine. The root `test`, `typecheck` and `build` scripts build it first, because the server compiles against its `.d.ts` files |
 
 ## Architecture Decisions

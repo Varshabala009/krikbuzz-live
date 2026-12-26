@@ -13,6 +13,7 @@ import { attachWebSocket } from "./ws/attach.js";
 import { Hub } from "./ws/hub.js";
 import type { HubOptions } from "./ws/hub.js";
 import { pgReplayStore } from "./ws/store.js";
+import { webRootIfBuilt } from "./webApp.js";
 
 /** The one simulated match: its sink feeds the hub's room of the same id. */
 export const DEMO_MATCH_ID = "demo";
@@ -38,7 +39,7 @@ export interface Started {
  */
 export async function startServer(
   source: Record<string, string | undefined> = process.env,
-  options: { logger?: FastifyServerOptions["logger"]; hub?: Partial<Omit<HubOptions, "store">> } = {},
+  options: { logger?: FastifyServerOptions["logger"]; hub?: Partial<Omit<HubOptions, "store">>; webRoot?: string | null } = {},
 ): Promise<Started> {
   const env = loadEnv(source);
   const simConfig = loadSimConfig(source);
@@ -69,6 +70,7 @@ export async function startServer(
     auth: { secret: env.JWT_SECRET },
     simulatorFor: (matchId) => (matchId === DEMO_MATCH_ID ? simulator : null),
     trustProxy: env.TRUST_PROXY,
+    webRoot: options.webRoot === undefined ? webRootIfBuilt() : options.webRoot,
   });
   // the email and password are never logged
   if (admin) app.log.info(`admin account ${adminSeed}`);

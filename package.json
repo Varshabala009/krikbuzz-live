@@ -10,7 +10,7 @@
     "build:shared": "npm run build -w @krikbuzz/shared",
     "test": "npm run build:shared && npm run test --workspaces --if-present",
     "typecheck": "npm run build:shared && npm run typecheck --workspaces --if-present && tsc --noEmit -p scripts",
-    "build": "npm run build:shared && npm run build -w @krikbuzz/server && tsc -p scripts",
+    "build": "npm run build:shared && npm run build -w @krikbuzz/server && npm run build -w @krikbuzz/web && tsc -p scripts",
     "start": "npm run start -w @krikbuzz/server",
     "start:local": "npm run start:local -w @krikbuzz/server",
     "migrate": "npm run build && npm run migrate -w @krikbuzz/server",

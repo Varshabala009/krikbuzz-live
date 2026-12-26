@@ -1,0 +1,101 @@
+// The JSON shapes the server sends, shared with the web client so the two cannot drift.
+// Types only: no runtime code, no I/O.
+import type { DismissalKind, Extras, InningsEndReason, MatchResult, MatchStatus } from './engine/index.js';
+
+export type ExtraType = 'wide' | 'noball' | 'bye' | 'legbye';
+
+/** The score after a ball. Clients show this; they never add runs themselves. */
+export interface ScoreDto {
+  innings: 1 | 2;
+  runs: number;
+  wickets: number;
+  legalBalls: number;
+  /** scoreboard overs from legal balls, e.g. "14.3" */
+  overs: string;
+  runRate: number;
+  target: number | null;
+  required: { runsNeeded: number; ballsLeft: number; rate: number | null } | null;
+  status: MatchStatus;
+  endReason: InningsEndReason | null;
+  result: MatchResult | null;
+  striker: string;
+  nonStriker: string;
+  freeHit: boolean;
+}
+
+/** One stored ball, as GET /balls returns it. The WebSocket sends it with "type": "ball". */
+export interface BallDto {
+  seq: number;
+  cycle: number;
+  innings: 1 | 2;
+  /** zero-based inside; OVER_BASE is added at the API edge */
+  over: number;
+  ballInOver: number;
+  legal: boolean;
+  striker: string;
+  nonStriker: string;
+  bowler: string;
+  batterRuns: number;
+  extraType: ExtraType | null;
+  extraRuns: number;
+  totalRuns: number;
+  /** where the extras went, so "no-ball + 2 leg-byes" is unambiguous */
+  extras: Extras;
+  wicket: { type: DismissalKind; playerOut: string; newBatter: string | null } | null;
+  score: ScoreDto;
+  /** filled in by U9 */
+  commentary: null;
+  /**
+   * Epoch ms of balls.created_at: the start of the ball's transaction, a few ms before its
+   * commit, so a latency measured from it is slightly high, never low. Server clock.
+   */
+  committedAt: number;
+}
+
+export interface MatchDto {
+  id: string;
+  title: string;
+  simulated: boolean;
+  maxOvers: number;
+  /** 0 when no ball is stored yet */
+  latestSeq: number;
+  cycle: number | null;
+}
+
+/** GET /api/matches/:id */
+export interface SnapshotDto extends MatchDto {
+  oldestSeq: number | null;
+  score: ScoreDto | null;
+}
+
+/** GET /api/matches/:id/balls */
+export interface BallsPage {
+  balls: BallDto[];
+  /** present only when balls after `since` were deleted by retention */
+  oldestSeq?: number;
+}
+
+export interface UserDto {
+  id: number;
+  email: string;
+  name: string;
+  role: 'fan' | 'admin';
+}
+
+/** POST /api/auth/signup and /api/auth/login */
+export interface AuthResponse {
+  token: string;
+  user: UserDto;
+}
+
+/** Every non-2xx response except the contract's own shapes. */
+export interface ApiErrorBody {
+  error: { code: string; message: string };
+}
+
+/** Messages on /ws. The plain URL sends only "ball"; &extras=1 adds the others. */
+export type WsMessage =
+  | ({ type: 'ball' } & BallDto)
+  | { type: 'hello'; latestSeq: number; oldestSeq: number | null; cycle: number | null }
+  | { type: 'gap'; oldestSeq: number }
+  | { type: 'hb'; seq: number };

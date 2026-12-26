@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+/* The tokens from context/ui-context.md. Components use only these, through the Tailwind
+   names below (bg-base, text-muted, border-line, ...), never a hex value. */
+:root {
+  --bg-base: #0B1220;
+  --bg-surface: #121C30;
+  --bg-raised: #1A2742;
+  --text-primary: #F2F5FA;
+  --text-muted: #A9B4C8;
+  --accent-primary: #2DD4A7;
+  --text-on-accent: #04130E;
+  --border-default: #2A3956;
+  --focus-ring: #8AB4FF;
+  --state-error: #FF6B6B;
+  --state-success: #3DDC97;
+  --state-warning: #F5B942;
+  --state-info: #6EA8FF;
+  --event-wicket: #FF5A6E;
+  --event-boundary: #F5B942;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-base: var(--bg-base);
+  --color-surface: var(--bg-surface);
+  --color-raised: var(--bg-raised);
+  --color-primary: var(--text-primary);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent-primary);
+  --color-on-accent: var(--text-on-accent);
+  --color-line: var(--border-default);
+  --color-focus: var(--focus-ring);
+  --color-error: var(--state-error);
+  --color-success: var(--state-success);
+  --color-warning: var(--state-warning);
+  --color-info: var(--state-info);
+  --color-wicket: var(--event-wicket);
+  --color-boundary: var(--event-boundary);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+html, body { background: var(--bg-base); color: var(--text-primary); font-family: var(--font-sans); }
+
+/* One visible focus ring for every interactive element (keyboard users). */
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.tabular { font-variant-numeric: tabular-nums; }
+
+@keyframes slide-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.ball-enter { animation: slide-in 160ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
