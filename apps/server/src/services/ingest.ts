@@ -26,8 +26,8 @@ export interface IngestHooks {
   scoreOverPredictions(client: PoolClient, over: OverKey): Promise<void>;
 }
 
+/** For tests and tools that store balls without predictions; startServer passes the real hook. */
 export const NO_HOOKS: IngestHooks = {
-  // Prediction scoring arrives in U7. Until then a completed over is only marked 'scored'.
   scoreOverPredictions: async () => undefined,
 };
 

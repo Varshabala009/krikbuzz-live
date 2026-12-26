@@ -119,7 +119,7 @@ export async function ballsSince(db: Pool, matchId: string, since: number): Prom
   return rows;
 }
 
-export async function latestBall(db: Pool, matchId: string): Promise<BallRow | null> {
+export async function latestBall(db: Pool | PoolClient, matchId: string): Promise<BallRow | null> {
   const { rows } = await db.query<BallRow>(
     'SELECT * FROM balls WHERE match_id = $1 ORDER BY seq DESC LIMIT 1', [matchId],
   );

@@ -8,6 +8,7 @@ import type { Env } from "./env.js";
 import { seedAdmin } from "./services/auth.js";
 import type { SeedOutcome } from "./services/auth.js";
 import { DbSink } from "./services/dbSink.js";
+import { scoreOverPredictions } from "./services/predictions.js";
 import { loadSimConfig, randomSeed, Simulator } from "./sim/index.js";
 import { attachWebSocket } from "./ws/attach.js";
 import { Hub } from "./ws/hub.js";
@@ -76,7 +77,7 @@ export async function startServer(
   if (admin) app.log.info(`admin account ${adminSeed}`);
   else app.log.warn("ADMIN_EMAIL and ADMIN_PASSWORD are not set: no admin account, so POST /simulate cannot be used");
 
-  const sink = new DbSink(pool, { matchId: DEMO_MATCH_ID, onListenerError: (error) => app.log.error({ err: error }, "ball listener failed") });
+  const sink = new DbSink(pool, { matchId: DEMO_MATCH_ID, hooks: { scoreOverPredictions }, onListenerError: (error) => app.log.error({ err: error }, "ball listener failed") });
   const hub = new Hub({
     log: (message, error) => app.log.warn({ err: error }, message),
     ...options.hub,

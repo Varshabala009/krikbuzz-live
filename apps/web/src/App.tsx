@@ -12,7 +12,7 @@ export function App() {
   const [authOpen, setAuthOpen] = useState(false);
 
   return (
-    <div className="min-h-dvh pb-8">
+    <div className="min-h-dvh">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-40 focus:rounded-md focus:bg-accent focus:px-3 focus:py-2 focus:text-on-accent">
         Skip to the ball feed
       </a>
@@ -31,7 +31,7 @@ export function App() {
           </button>
         )}
       </nav>
-      <MatchScreen matchId={MATCH_ID} />
+      <MatchScreen matchId={MATCH_ID} session={session} onSignIn={() => setAuthOpen(true)} />
       <AuthSheet open={authOpen} onClose={() => setAuthOpen(false)} onSignedIn={signIn} />
     </div>
   );

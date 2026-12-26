@@ -4,6 +4,7 @@ import { authRoutes } from "./api/auth.js";
 import { registerErrorHandlers } from "./api/errors.js";
 import { healthRoutes } from "./api/health.js";
 import { matchRoutes } from "./api/matches.js";
+import { predictionRoutes } from "./api/predictions.js";
 import { DEFAULT_LIMITS } from "./api/rateLimits.js";
 import type { Limits } from "./api/rateLimits.js";
 import { simulateRoutes } from "./api/simulate.js";
@@ -42,6 +43,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     const limits = { ...DEFAULT_LIMITS, ...auth.limits };
     const now = auth.now ? { now: auth.now } : {};
     await app.register(authRoutes, { pool, secret: auth.secret, limits, ...now });
+    await app.register(predictionRoutes, { pool, secret: auth.secret, ...now });
     await app.register(simulateRoutes, { pool, secret: auth.secret, limits, simulatorFor: options.simulatorFor ?? (() => null), ...now });
   }
   if (webRoot) await app.register(webAppRoutes, { root: webRoot });

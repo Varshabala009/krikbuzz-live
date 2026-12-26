@@ -99,3 +99,38 @@ export type WsMessage =
   | { type: 'hello'; latestSeq: number; oldestSeq: number | null; cycle: number | null }
   | { type: 'gap'; oldestSeq: number }
   | { type: 'hb'; seq: number };
+
+/** GET /api/matches/:id/predictions/open. `over` in API numbering. */
+export interface OpenOversDto {
+  open: { cycle: number; innings: 1 | 2; over: number }[];
+}
+
+export type PickStatusDto = 'pending' | 'live' | 'scored' | 'void';
+
+export interface MyPredictionDto {
+  id: number;
+  cycle: number;
+  innings: 1 | 2;
+  over: number;
+  bucket: '0-5' | '6-10' | '11+';
+  /** pending: over not started; live: being bowled; scored; void: cut short, no points */
+  status: PickStatusDto;
+  overRuns: number | null;
+  points: number | null;
+}
+
+/** GET /api/matches/:id/predictions (token): the caller's own picks, newest first. */
+export interface MyPredictionsDto {
+  totalPoints: number;
+  predictions: MyPredictionDto[];
+}
+
+/** POST /api/matches/:id/predictions → 201 */
+export interface PredictionCreatedDto {
+  prediction: Omit<MyPredictionDto, 'overRuns' | 'points'>;
+}
+
+/** GET /api/matches/:id/leaderboard. Ties share a rank. */
+export interface LeaderboardDto {
+  leaderboard: { rank: number; userId: number; name: string; points: number }[];
+}

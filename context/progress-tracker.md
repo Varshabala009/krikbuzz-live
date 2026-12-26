@@ -161,6 +161,39 @@ Update this file after every meaningful implementation change.
   - **Not checked by the AI:** how it looks and behaves in a real browser and on a phone, and screen-reader output. That is for the author.
   - **Limitation:** the score carries no team names, so the result reads "Side batting first/second won by …".
 
+- **U7 predictions and leaderboard, with the U12 predict and leaderboard panels**, Sat 26 Dec 2026.
+  - `packages/shared/src/predictions.ts`: `BUCKETS`, `bucketOf` (extras count), and `pointsFor` (10 exact, 3 for either neighbour, else 0).
+  - `services/predictionWindow.ts` `openTargets(latest ball, script)` is pure:
+    - mid-innings, the over after the one the latest ball was in, if the script bowls it;
+    - over 0 of innings 2 opens from the second-to-last over of innings 1;
+    - over 0 of innings 1 of the next cycle opens from the second-to-last over of innings 2;
+    - nothing opens before the first ball of a fresh database.
+  - `services/predictions.ts` `submitPrediction`, in one transaction:
+    - find the target among the open overs;
+    - `lockOver` (the ball transaction's lock);
+    - re-check the window after the lock, then refuse unless the row is still `open`;
+    - insert, with the unique key as the duplicate guard.
+    A rejection throws inside the transaction, so a row `lockOver` created is rolled back too.
+  - `scoreOverPredictions` is plugged into the ingest hook (`start.ts`): one `prediction_scores` row per pick (`ON CONFLICT DO NOTHING`), and `user_points` is updated only for rows actually inserted. A zero still adds the fan to the board. Void overs are handled by the existing U4 void steps; their picks get no score row.
+  - **Routes** (`api/predictions.ts`):
+    - `POST /api/matches/:id/predictions` with `{innings, over, bucket}` (signed-in user; 30 a minute per user): 201 `{prediction}`, 400 `INVALID_BUCKET` / `INVALID_PREDICTION`, 401, 404, 409 `PREDICTION_CLOSED` (with the open over in the message) / `ALREADY_PREDICTED`;
+    - `GET /api/matches/:id/leaderboard` returns `{leaderboard: [{rank, userId, name, points}]}`, the top 50, with ties sharing a rank;
+    - also `GET /api/matches/:id/predictions/open` (public) and `GET /api/matches/:id/predictions` (the caller's picks and total).
+  - **Web:**
+    - tabs (ARIA pattern, arrow keys) in a bottom bar on a phone, and in the right column at 1024 px and up;
+    - `PredictPanel`: sign-in prompt for guests; a radio-group pick form, then the server's answer in words; a call tracker for a live pick (`lib/tracker.ts`, "Scored 4, need 2 to 6 from 3 balls."); your picks with status and points;
+    - `LeaderboardPanel`: a table with you highlighted.
+    Both reload when the over changes or ends (`overKeyOf`), not on every ball.
+  - **Tests:**
+    - shared `predictions.test.ts` (4);
+    - server `test/predictions/window.test.ts` (7) and `predictions.test.ts` (12): 201, 409 for wrong overs and duplicates, validation order, the lock after the first ball, a held-lock race that waits and gets 409, 12 concurrent picks against the first ball (every 201 stored, every 409 not), scoring 10/3/0 with the board, no double scoring, ties, void, and the first over of innings 2;
+    - web `tracker.test.ts` (2) and 2 more component tests.
+  - **Checks run:**
+    - `npm test`: shared 115, server 264, web 42, all passed;
+    - typecheck and build exit 0;
+    - smoke test of the built server at 500 ms a ball: the open over was listed, the pick got 201, a second pick 409, the over was scored (8 runs, `0-5` gave 3 points), and the leaderboard showed the fan with 3.
+  - **Not done:** `prediction_result` WebSocket messages; the panels reload over REST at each over end instead.
+
 ## In Progress
 
 - Nothing.
@@ -218,6 +251,7 @@ Optional, only after U17 prerequisites are green: Redis two-instance fan-out, AI
 - **Resolved Sat 26 Dec 2026, option (a), by the author's instruction: the two `start.test.ts` timeouts.** Migrating takes `pg_advisory_lock(727001)`, which covers the whole database, not one schema. So every test that migrates a fresh schema waits in one queue. One fresh schema takes about 250 ms alone. The auth tests now share one schema per file, which brought their run from 17 s to 9 s. Even so, the startup tests (fixed sleeps of 1.2 to 2.6 s, plus a migration) go over 5 s in a full run. Options:
   - (a) Give `start.test.ts` a longer per-test timeout. This changes only the test.
   - (b) Make the migration lock per schema (for example `pg_advisory_lock(727001, hashtext(current_schema()))`). Production has one schema, so its behaviour is the same, but this changes the U2 runner.
+- Author to ask the organisers: the shape of `GET /api/matches/:id/leaderboard` (now `{"leaderboard":[...]}`), and whether the admin may predict (now any signed-in user may).
 - Author to ask the organisers: should `GET /api/matches` return `{"matches":[...]}` (current) or a bare array? Change `matchesResponse` in `apps/server/src/api/matches.ts` only.
 - For U7: plug prediction scoring into the `scoreOverPredictions` hook in `ingestBall` (same transaction, after the over is marked `scored`). Prediction submits must take the same overs row lock (`lockOver`).
 - Done in U5: the hub subscribes with `sink.onBall` and only sends, never awaits.

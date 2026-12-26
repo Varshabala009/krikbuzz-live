@@ -53,3 +53,20 @@ describe('Feed and states', () => {
     expect(error).toContain('Try again');
   });
 });
+
+describe('prediction panels, first render', () => {
+  it('asks a guest to sign in before predicting', async () => {
+    const { PredictPanel } = await import('../src/components/PredictPanel.js');
+    const out = html(<PredictPanel matchId="demo" session={null} overKey="k" balls={[]} onSignIn={() => undefined} />);
+    expect(out).toContain('Sign in to predict');
+    expect(out).toContain('10 points for the right range, 3 for a neighbouring one');
+  });
+
+  it('shows a loading state for a signed-in fan and for the leaderboard', async () => {
+    const { PredictPanel } = await import('../src/components/PredictPanel.js');
+    const { LeaderboardPanel } = await import('../src/components/LeaderboardPanel.js');
+    const session = { token: 't', user: { id: 1, email: 'a@example.com', name: 'A', role: 'fan' as const } };
+    expect(html(<PredictPanel matchId="demo" session={session} overKey="k" balls={[]} onSignIn={() => undefined} />)).toContain('Loading the open over');
+    expect(html(<LeaderboardPanel matchId="demo" overKey="k" myUserId={1} />)).toContain('Loading the leaderboard');
+  });
+});

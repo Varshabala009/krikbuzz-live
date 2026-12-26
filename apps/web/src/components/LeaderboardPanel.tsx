@@ -1,0 +1,39 @@
+import type { LeaderboardDto } from '@krikbuzz/shared';
+import { useResource } from '../hooks/useResource.js';
+import { api } from '../lib/api.js';
+import { EmptyState, ErrorState, Skeleton } from './States.js';
+
+/** Totals from the server (user_points); reloaded when an over ends. Ties share a rank. */
+export function LeaderboardPanel({ matchId, overKey, myUserId }: { matchId: string; overKey: string; myUserId: number | null }) {
+  const board = useResource(() => api<LeaderboardDto>(`/api/matches/${encodeURIComponent(matchId)}/leaderboard`), overKey);
+  if (board.loading && !board.data) return <Skeleton rows={4} label="Loading the leaderboard" />;
+  if (board.error && !board.data) return <ErrorState title="Could not load the leaderboard" message={board.error} onRetry={board.reload} />;
+  const rows = board.data?.leaderboard ?? [];
+  if (rows.length === 0) return <EmptyState title="No points yet">Points appear here after the first predicted over ends.</EmptyState>;
+  return (
+    <div className="p-4">
+      <table className="w-full text-sm">
+        <caption className="sr-only">Leaderboard, highest points first. Updated after each over.</caption>
+        <thead>
+          <tr className="text-left text-[13px] text-muted">
+            <th scope="col" className="w-12 pb-2 font-medium">Rank</th>
+            <th scope="col" className="pb-2 font-medium">Fan</th>
+            <th scope="col" className="pb-2 text-right font-medium">Points</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const me = r.userId === myUserId;
+            return (
+              <tr key={r.userId} className={`border-t border-line ${me ? 'bg-accent/10' : ''}`}>
+                <td className="tabular py-2">{r.rank}</td>
+                <td className="py-2">{r.name}{me && <span className="ml-1 text-[13px] text-accent">(you)</span>}</td>
+                <td className="tabular py-2 text-right font-semibold">{r.points}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

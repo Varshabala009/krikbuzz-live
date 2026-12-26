@@ -389,3 +389,27 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 **Tests (run Sat 26 Dec 2026):** `npm test` passed: shared 111, server 245, web 38. `npm run typecheck` and `npm run build` exit 0. A smoke test of the built server is described in the tracker.
 
 **For the author to check by hand:** the page on a phone; airplane mode on and off; keyboard-only use of the sign-in sheet; a screen reader on a wicket.
+
+## U7 predictions and leaderboard, with their panels (Sat 26 Dec 2026)
+
+**What the AI generated:**
+- shared `predictions.ts`;
+- server `services/predictionWindow.ts`, `services/predictions.ts`, `db/queries/predictions.ts` and `api/predictions.ts`, wired into `app.ts` and `start.ts`;
+- web `lib/tracker.ts`, `hooks/useResource.ts`, `components/Tabs.tsx`, `PredictPanel.tsx` and `LeaderboardPanel.tsx`, plus the new `MatchScreen` layout;
+- the tests listed in the tracker.
+
+**Decisions the AI made, for the author to check**
+- **"The next over" between overs** (the 6th legal ball has just gone) is the over about to start. One rule covers both cases: the latest ball's over + 1.
+- **The pick's cycle comes from the server, not the body.** The contract body has no cycle: the server matches `{innings, over}` against the open overs, and over 0 of innings 1 means the next cycle.
+- **Rejections throw inside the transaction.** A refused pick must not leave behind an `open` overs row that `lockOver` created.
+- **Any signed-in user may predict, the admin included.** The contract says only "fan token". Listed as an open question.
+- **No `prediction_result` WebSocket message.** The panels reload over REST when an over ends, which is simpler and survives reconnects for free.
+
+**What the AI got wrong, and how it was caught:** nothing failed in the tests this time. The AI found one inefficiency on reading its code back: the closed path read the open overs twice. Fixed.
+
+**Tests (run Sat 26 Dec 2026):** `npm test`: shared 115, server 264, web 42, all passed. Typecheck and build exit 0. Smoke test on the built server as described in the tracker.
+
+**For the author to check by hand:**
+- the lock order in `submitPrediction`, against design-spec §6 step 2;
+- `openTargets`, against the first-over rule;
+- in the browser: a pick, the tracker during the over, and points after it.
