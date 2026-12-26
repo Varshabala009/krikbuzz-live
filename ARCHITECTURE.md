@@ -107,6 +107,16 @@ Ask is public, with 10 calls a minute per IP for anonymous callers and 30 for si
 - Abuse returns 422 and is never stored or sent. If no verdict is possible, only preset phrases and emoji pass; anything else returns 503, and the page keeps the draft.
 - The limit is 5 per 10 s per user, and every attempt counts. The chat text is never logged.
 
+## Retention
+
+`jobs/retention.ts` runs once at startup and then every 10 minutes, outside the ball transaction. It keeps every cycle that ended in the last 60 minutes, and always the last 3, counting the current one. It never deletes:
+- the current cycle, or one ahead of it (the next cycle's first over is opened early);
+- a cycle with an over still `open` or `locked`.
+
+It deletes old cycles from `commentary`, `prediction_scores`, `predictions`, `chat`, `balls` and `overs`, in that order (children first), in batches of 1,000 rows. Each batch is one autocommit statement. Each statement also re-checks that its cycle is below the current one, so a stale plan cannot delete live rows. It never touches `users`, `user_points` (leaderboard totals are permanent), `matches`, `sim_state` or `ai_usage`.
+
+The newest ball is always kept, so `seq = max(seq) + 1` never reuses a number. A client asking for `since` older than the oldest kept ball gets a `gap` message (with `extras=1`) and everything still stored. The rules are tested: `test/jobs/retention.test.ts`.
+
 ## Security
 
 - Passwords are hashed with argon2id (OWASP minimum settings). Failed logins are throttled per account, and the auth routes also have a per-IP rate limit.
@@ -127,7 +137,6 @@ Expected order, from what was measured locally (50 clients, p95 36 ms; at a ball
 
 ## Not built, or not verified
 
-- **Retention.** Old cycles are never deleted, so `balls`, `chat` and `commentary` grow by about 34,000 rows a day at one ball every 2.5 s. This must be built, or watched, before a free-tier database fills up before 31 January.
 - **Deploy.** The app runs locally only. The live-link load test and the `TRUST_PROXY` check are still to do.
 - **AI against a real provider.** No key was set during development. The template, code-only and preset paths are what was exercised.
 - Redis fan-out (G1), the innings summary (G2), the catch-up card, the `/status` page, the PWA offline scorecard, push notifications, voice Ask, and `prediction_result` socket messages (the panels reload over REST at each over end).

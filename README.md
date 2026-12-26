@@ -2,7 +2,7 @@
 
 A mobile-first second-screen cricket match centre: live score, ball-by-ball feed, predictions, moderated chat and grounded "Ask the match" answers, built to stay correct on bad networks. The demo match is **simulated**: "Coastal Comets vs Highland Hawks", with fictional players.
 
-> **Status (Sat 26 Dec 2026):** M1 to M7 are built and tested locally: auth and roles, the sequenced live feed, WebSocket replay then live, predictions with locking and a leaderboard, moderated chat, AI commentary with a template fallback, Ask the match, and the mobile web client. **Not yet done:** deploy (no live link yet), retention of old cycles, and a check of the AI against a real provider (no key was set during development). See [What is missing](#what-is-missing). [ARCHITECTURE.md](ARCHITECTURE.md) explains how it works.
+> **Status (Sat 26 Dec 2026):** M1 to M7 are built and tested locally: auth and roles, the sequenced live feed, WebSocket replay then live, predictions with locking and a leaderboard, moderated chat, AI commentary with a template fallback, Ask the match, and the mobile web client. **Not yet done:** deploy (no live link yet), and a check of the AI against a real provider (no key was set during development). See [What is missing](#what-is-missing). [ARCHITECTURE.md](ARCHITECTURE.md) explains how it works.
 
 ## What it does
 
@@ -166,7 +166,6 @@ The live-link run will be added once the app is deployed.
 Stated plainly, so nobody has to find it out:
 
 - **No live link yet.** Deploy steps are above. The live-link load test and the `TRUST_PROXY` check are still to do.
-- **No retention job.** Old cycles are never deleted, so `balls`, `chat` and `commentary` grow by about 34,000 balls a day. On a small free-tier database, this must be built or watched before 31 January.
 - **AI not tried against a real provider.** No `GEMINI_API_KEY` or `GROQ_API_KEY` was set during development. Without a key, commentary is all template lines, Ask answers only what code can match (the common questions), and **chat sends only preset phrases and emoji**, by design: nothing unchecked is sent. Set a key to turn on free-text chat.
 - **Not built:**
   - Redis fan-out across two instances (G1);

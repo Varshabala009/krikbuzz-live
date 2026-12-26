@@ -263,6 +263,23 @@ Update this file after every meaningful implementation change.
   - README: a status line, a feature table with where to see each feature, an API table, the AI variables, and a "What is missing" section.
   - **Gap found while writing:** there is **no retention job**, so the tables grow by about 34,000 balls a day. This must be built or watched before deploying to a small free-tier database.
 
+- **Retention job (Sat 26 Dec 2026).**
+  - What it does: `apps/server/src/jobs/retention.ts` and `db/queries/retention.ts`; ARCHITECTURE.md describes the rules.
+  - **Tests:** `test/jobs/retention.test.ts` (13), with 6 pure rule tests and 7 database tests:
+    - every table is cleared for deleted cycles, and kept cycles are unchanged;
+    - `users` and `user_points` are untouched;
+    - under the harshest rules only the current cycle stays, and the next `seq` is max + 1;
+    - recent cycles are kept;
+    - a batch size of 1 gives the same result;
+    - an open over keeps its cycle;
+    - the statements themselves refuse the current cycle;
+    - the job runs a pass at start.
+  - **DATABASE_CA_CERT:** confirmed already present (env, app pool and migrator through `pgConfigFromEnv`, tests in `deployEnv.test.ts`); no change.
+  - **Checks run:**
+    - `npm test`: shared 118, server 375, web 53;
+    - typecheck and build exit 0.
+    The first full run had one failure, the hub's "two missed pongs" test, which uses 200 ms timers and expected 1 socket but saw 0 at 500 ms. It passed alone and in the next two full runs, so it is a timing flake under load. It was not changed.
+
 ## In Progress
 
 - Nothing.

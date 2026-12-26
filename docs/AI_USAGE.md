@@ -468,3 +468,16 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - the word list;
 - with a real key: free text is sent, and abuse the list misses is 422;
 - the chat tab on a phone, and with a screen reader.
+
+## Retention job (Sat 26 Dec 2026)
+
+**What the AI generated:** `jobs/retention.ts`, `db/queries/retention.ts`, its wiring in `start.ts`, and `test/jobs/retention.test.ts`.
+
+**Decisions the AI made, for the author to check**
+- **When a cycle "ended":** the time of its last ball or chat message.
+- **"The last 3" counts the current cycle,** but not a cycle ahead of it.
+- **Every delete statement repeats the "below the current cycle" check** inside its own SQL.
+
+**What the AI got wrong, and how it was caught:** its first counting rule let the next cycle's early first-over row count as one of the 3 kept cycles, which would have kept only 2 finished cycles. The AI found it by reading the code back, before testing; a test now covers it.
+
+**Tests (run Sat 26 Dec 2026):** shared 118, server 375, web 53. One run had a timing flake in the hub's pong test (see the tracker); the next two full runs passed.

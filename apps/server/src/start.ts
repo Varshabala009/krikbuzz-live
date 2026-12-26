@@ -5,6 +5,7 @@ import { CommentaryWorker } from "./ai/commentaryWorker.js";
 import { providersFromEnv } from "./ai/providers.js";
 import { dbUsageCounter } from "./ai/usage.js";
 import { buildApp } from "./app.js";
+import { RetentionJob } from "./jobs/retention.js";
 import type { ChatMessageDto } from "@krikbuzz/shared";
 import { loadMigrations, migrate } from "./db/migrate.js";
 import { createPoolFromConfig, pgConfigFromEnv } from "./db/pool.js";
@@ -34,6 +35,7 @@ export interface Started {
   simulator: Simulator | null;
   ai: Ai;
   commentary: CommentaryWorker;
+  retention: RetentionJob;
   /** what the admin seed did; "skipped" when ADMIN_EMAIL and ADMIN_PASSWORD are not set */
   adminSeed: SeedOutcome | "skipped";
   /** stops the simulator (waiting for a ball in progress), then the sockets, the app and the pool */
@@ -124,6 +126,10 @@ export async function startServer(
   sink.onBall((ball) => commentary.onBall(ball));
   // balls stored while the server was down get a template line; this never delays the start
   void commentary.backfill().catch((error: unknown) => app.log.warn({ err: error }, "commentary backfill failed"));
+
+  // deletes old cycles in small batches, outside the ball path: once now, then every 10 minutes
+  const retention = new RetentionJob({ pool, log: (message, detail) => app.log.info({ detail }, message) });
+  retention.start();
   attachWebSocket(app.server, hub);
 
   if (env.SIM_ENABLED) {
@@ -139,9 +145,10 @@ export async function startServer(
   }
 
   return {
-    env, app, pool, sink, hub, simulator, adminSeed, ai, commentary,
+    env, app, pool, sink, hub, simulator, adminSeed, ai, commentary, retention,
     async stop() {
       await simulator?.stop();
+      await retention.stop();
       await commentary.idle();
       await hub.close();
       await app.close();
