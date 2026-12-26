@@ -1,6 +1,25 @@
+import { ProviderHttpError } from './adapter.js';
 import type { CompletionRequest, LlmProvider } from './adapter.js';
 
 type Fetch = typeof fetch;
+
+/** Retry-After in ms: seconds, or an HTTP date; null when absent or unreadable. */
+export function retryAfterMs(header: string | null, now = Date.now()): number | null {
+  if (!header) return null;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const at = Date.parse(header);
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
+}
+
+const httpError = (res: Response) => new ProviderHttpError(res.status, retryAfterMs(res.headers.get('retry-after')));
+
+/**
+ * Reasoning models (gpt-oss, qwen3) spend output tokens on hidden reasoning before the answer;
+ * with a small limit the answer comes back empty (Groq then fails JSON mode with 400).
+ */
+export const isReasoningModel = (model: string) => /gpt-oss|qwen3/i.test(model);
+export const REASONING_TOKEN_ALLOWANCE = 512;
 
 /**
  * Google Gemini, generateContent REST API. The key goes in a header, never in the URL, so it
@@ -20,7 +39,7 @@ export function geminiProvider(apiKey: string, model: string, fetchFn: Fetch = f
           generationConfig: { temperature: 0.4, maxOutputTokens: request.maxTokens, responseMimeType: 'application/json' },
         }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw httpError(res);
       const body = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
       const text = body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
       if (!text) throw new Error('empty reply');
@@ -31,6 +50,7 @@ export function geminiProvider(apiKey: string, model: string, fetchFn: Fetch = f
 
 /** Groq, OpenAI-compatible chat completions API. Model name from GROQ_MODEL. */
 export function groqProvider(apiKey: string, model: string, fetchFn: Fetch = fetch): LlmProvider {
+  const reasoning = isReasoningModel(model);
   return {
     name: 'groq',
     async complete(request: CompletionRequest, signal: AbortSignal): Promise<string> {
@@ -41,7 +61,10 @@ export function groqProvider(apiKey: string, model: string, fetchFn: Fetch = fet
         body: JSON.stringify({
           model,
           temperature: 0.4,
-          max_tokens: request.maxTokens,
+          ...(reasoning
+            // low effort keeps it fast; the allowance leaves room for the answer after the reasoning
+            ? { max_completion_tokens: request.maxTokens + REASONING_TOKEN_ALLOWANCE, reasoning_effort: 'low', include_reasoning: false }
+            : { max_tokens: request.maxTokens }),
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: request.system },
@@ -49,7 +72,7 @@ export function groqProvider(apiKey: string, model: string, fetchFn: Fetch = fet
           ],
         }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw httpError(res);
       const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
       const text = body.choices?.[0]?.message?.content ?? '';
       if (!text) throw new Error('empty reply');

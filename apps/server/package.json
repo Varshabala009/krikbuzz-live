@@ -10,7 +10,8 @@
     "test": "vitest run",
     "start": "node dist/server.js",
     "start:local": "node --env-file-if-exists=../../.env dist/server.js",
-    "migrate": "node --env-file-if-exists=../../.env dist/db/migrate-cli.js"
+    "migrate": "node --env-file-if-exists=../../.env dist/db/migrate-cli.js",
+    "commentary:precompute": "node --env-file-if-exists=../../.env dist/precompute-commentary.js"
   },
   "dependencies": {
     "@fastify/rate-limit": "^11.3.1",

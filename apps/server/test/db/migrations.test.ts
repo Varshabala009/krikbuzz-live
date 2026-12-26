@@ -7,6 +7,7 @@ import { generateScript } from '../../src/sim/index.js';
 import type { ScriptEntry } from '../../src/sim/index.js';
 import { freshSchema, PG, pgErrorCode, TEST_DATABASE_URL } from './testDb.js';
 import type { TestSchema } from './testDb.js';
+import { REAL_TIME_TEST_TIMEOUT_MS } from '../timeouts.js';
 
 // These tests need a real PostgreSQL. Without TEST_DATABASE_URL they are skipped (and reported
 // as skipped by vitest), never silently passed.
@@ -17,7 +18,9 @@ const ALL_TABLES = [
   'predictions', 'schema_migrations', 'sim_state', 'user_points', 'users',
 ];
 
-describeDb('migrations on an empty database', () => {
+// Each test applies migrations to a real database; with the whole suite sharing one local
+// database they can take longer than vitest's 5 s default, and the tests here share a schema.
+describeDb('migrations on an empty database', { timeout: REAL_TIME_TEST_TIMEOUT_MS }, () => {
   let db: TestSchema;
   let migrations: Migration[];
   beforeAll(async () => {
@@ -70,7 +73,7 @@ describeDb('migrations on an empty database', () => {
   });
 });
 
-describeDb('constraints', () => {
+describeDb('constraints', { timeout: REAL_TIME_TEST_TIMEOUT_MS }, () => {
   let db: TestSchema;
   let c: pg.Client;
   const entries = generateScript(1).entries;

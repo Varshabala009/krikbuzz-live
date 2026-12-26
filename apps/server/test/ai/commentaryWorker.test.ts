@@ -41,6 +41,21 @@ describeDb('commentary worker', { timeout: REAL_TIME_TEST_TIMEOUT_MS }, () => {
     expect(s.lines).toEqual([{ seq: 1, source: 'ai', text: rows[0]!.text }]);
   });
 
+  it('with no one connected, no model call is made and the template line is still stored', async () => {
+    const model = fakeProvider(() => JSON.stringify({ line: 'x x x' }));
+    const { ai } = testAi([model]);
+    const sink = new DbSink(db.pool, { onListenerError: () => undefined });
+    const worker = new CommentaryWorker({ pool: db.pool, ai, matchId: 'demo', onLine: () => undefined, hasAudience: () => false });
+    sink.onBall((ball) => worker.onBall(ball));
+    const seeds = [41, 42];
+    const sim = new Simulator({ sink, intervalMs: 2500, devControls: true, randomSeed: () => seeds.shift() ?? 1 });
+    await sim.tick();
+    await sim.tick();
+    await worker.idle();
+    expect(model.calls).toBe(0);
+    expect((await stored()).map((r) => r.source)).toEqual(['template', 'template']);
+  });
+
   it('uses the template when the AI line fails the checks (an invented player)', async () => {
     const s = setup([fakeProvider(() => JSON.stringify({ line: 'Zubin Kapoor and Pranav Dutta celebrate.' }))]);
     await s.sim.tick();

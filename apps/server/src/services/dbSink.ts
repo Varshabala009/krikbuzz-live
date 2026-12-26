@@ -9,7 +9,8 @@ import { ingestBall, NO_HOOKS } from './ingest.js';
 import type { IngestHooks } from './ingest.js';
 
 /** Called once per saved ball, after its transaction commits. Must not block (U5's hub only sends). */
-export type BallListener = (ball: BallDto) => void | Promise<void>;
+/** `played` is the script entry the ball came from (its seed and index): server-side only, never sent. */
+export type BallListener = (ball: BallDto, played: PlayedEntry) => void | Promise<void>;
 
 export interface DbSinkOptions {
   matchId?: string;
@@ -43,7 +44,7 @@ export class DbSink implements BallSink {
   async append(played: PlayedEntry): Promise<void> {
     const row = await withTransaction(this.pool, (client) => ingestBall(client, this.matchId, played, this.hooks));
     // committed: from here nothing can undo the ball
-    this.notify(serializeBall(row));
+    this.notify(serializeBall(row), played);
   }
 
   /** Registers a listener; returns a function that removes it. */
@@ -53,10 +54,10 @@ export class DbSink implements BallSink {
   }
 
   // A failing listener is logged and skipped; it never stops the other listeners or the next ball.
-  private notify(ball: BallDto): void {
+  private notify(ball: BallDto, played: PlayedEntry): void {
     for (const listener of this.listeners) {
       try {
-        const result = listener(ball);
+        const result = listener(ball, played);
         if (result instanceof Promise) result.catch(this.onListenerError);
       } catch (error) {
         this.onListenerError(error);

@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type net from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BallDto } from '../../src/api/serializeBall.js';
 import { attachWebSocket } from '../../src/ws/attach.js';
 import { CLOSE, Hub } from '../../src/ws/hub.js';
@@ -84,16 +84,25 @@ describe('hub sockets', { timeout: REAL_TIME_TEST_TIMEOUT_MS }, () => {
   });
 
   it('terminates a socket only after two missed pongs in a row', async () => {
-    await start({ pingIntervalMs: 200 });
-    await raw(false); // reads, never answers a ping
-    await waitUntil(() => hub.clientCount('m') === 1, 'subscribed');
-    const connectedAt = Date.now();
+    // Only the hub's ping interval is faked, so each ping round runs exactly when the test
+    // says. setTimeout and the sockets stay real, so connecting and waiting still work.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await start({ pingIntervalMs: 200 }); // the hub creates its ping interval here, on the fake clock
+      await raw(false); // reads, never answers a ping
+      await waitUntil(() => hub.clientCount('m') === 1, 'subscribed');
 
-    // pings at 200 and 400 ms; the first missed pong (seen at 400) is tolerated
-    await sleep(500);
-    expect(hub.clientCount('m')).toBe(1);
-    await waitUntil(() => hub.clientCount('m') === 0, 'terminated', 2000);
-    expect(Date.now() - connectedAt).toBeGreaterThanOrEqual(550);
+      vi.advanceTimersByTime(200); // ping 1 sent; nothing missed yet
+      expect(hub.clientCount('m')).toBe(1);
+      vi.advanceTimersByTime(200); // ping 1 unanswered: the first missed pong is tolerated
+      expect(hub.clientCount('m')).toBe(1);
+      vi.advanceTimersByTime(199); // still before the next round
+      expect(hub.clientCount('m')).toBe(1);
+      vi.advanceTimersByTime(1); // ping 2 unanswered: the second miss in a row terminates
+      expect(hub.clientCount('m')).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never cuts off a client that answers each ping late but before the next one', async () => {

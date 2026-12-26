@@ -481,3 +481,31 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 **What the AI got wrong, and how it was caught:** its first counting rule let the next cycle's early first-over row count as one of the 3 kept cycles, which would have kept only 2 finished cycles. The AI found it by reading the code back, before testing; a test now covers it.
 
 **Tests (run Sat 26 Dec 2026):** shared 118, server 375, web 53. One run had a timing flake in the hub's pong test (see the tracker); the next two full runs passed.
+
+## AI provider fix and quota protection (Sat 26 Dec 2026)
+
+**What the AI did:**
+- listed both providers' models and printed only the IDs, never the keys;
+- reproduced the 404s with the server's own provider code, and probed gpt-oss's reasoning settings;
+- added the per-minute budget, low priority for commentary, pausing it with no audience, and the 429 back-off;
+- made one real call per provider per task.
+
+**Decisions the AI made, for the author to check:**
+- **The default limits are estimates,** not the providers' published free-tier numbers: 10 calls a minute, and commentary at 30 an hour and half the minute. Check them on each provider's dashboard.
+- **Only a 429 triggers back-off;** 404s and 500s simply move on to the next provider.
+- **No commentary cache.** Each ball's input includes the score, so identical inputs are rare. The cap is the protection.
+
+**What the AI got wrong, and how it was caught:** the original defaults were model IDs that had since been retired. The real calls and the providers' list-models endpoints showed it.
+
+**Tests (run Sat 26 Dec 2026):** see the tracker.
+
+## Commentary written in advance (Sat 26 Dec 2026)
+
+**What the AI did:** it built `src/ai/precomputed.ts` (hash, batch request and parser, saved-line lookup, seed deck), the `src/precompute-commentary.ts` CLI, the saved-line path in the commentary worker and its backfill, and the seed deck at startup, plus `test/ai/precomputed.test.ts`. It also capped the server's vitest workers at 2.
+
+**What users should know:** commentary lines are **AI-written in advance from ball data**, by Gemini (`gemini-3.5-flash-lite`), for a fixed set of seeded matches. The live app then **repeats those matches**. Each line was generated from its own ball's fields and the score up to that ball, with an instruction never to mention later balls, and each passed the name and number checks. Because the repo is public, anyone can work out upcoming balls from the saved seeds. That is acceptable only because the match is simulated.
+
+**What the AI got wrong, and how it was caught:**
+- the checks rejected a correct "six" struck off a no-ball, and correct "four leg-byes". The precompute run's leftover failures showed it, and the boundary rule now covers both cases;
+- the CLI's `--max-calls` limit was checked only before a batch, not before its retries, so it made 46 calls against a limit of 45. Fixed;
+- Gemini often answered 503 (overloaded); the CLI now waits 20 s and retries once.

@@ -93,6 +93,7 @@ export function acceptAiLine(reply: string, ball: BallDto): string | null {
   ].map(String));
   allowedNumbers.add(`${ball.over}.${ball.ballInOver + 1}`);
   allowedNumbers.add(`${ball.score.runs}/${ball.score.wickets}`);
+  if (ball.score.target !== null) allowedNumbers.add(String(ball.score.target));
   for (const n of line.match(/\d+(?:[./]\d+)?/g) ?? []) if (!allowedNumbers.has(n)) return null;
 
   const names = [ball.bowler, ball.striker, ball.nonStriker, ball.wicket?.playerOut, ball.wicket?.newBatter].filter((n): n is string => !!n);
@@ -102,7 +103,9 @@ export function acceptAiLine(reply: string, ball: BallDto): string | null {
   }
 
   if (!ball.wicket && /\b(out|wicket|dismiss\w*|caught|lbw|stumped|run-?out)\b/i.test(line)) return null;
-  const boundary = !ball.extraType && (ball.batterRuns === 4 || ball.batterRuns === 6);
+  // off the bat (a six off a no-ball is still a six), or four byes or leg-byes to the rope
+  const boundary = ball.batterRuns === 4 || ball.batterRuns === 6
+    || ((ball.extraType === 'bye' || ball.extraType === 'legbye') && ball.extraRuns === 4);
   if (!boundary && /\b(four|six|boundary|maximum|fence|rope)\b/i.test(line)) return null;
   return line;
 }

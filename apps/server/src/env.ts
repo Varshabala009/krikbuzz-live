@@ -64,13 +64,16 @@ const EnvSchema = z
     // AI: both keys are optional. With neither, commentary uses its template line and Ask
     // answers only what code can match: the app works, just without the model.
     GEMINI_API_KEY: optional(z.string().min(10)),
-    GEMINI_MODEL: optional(z.string().min(1)).transform((v) => v ?? "gemini-2.5-flash"),
+    GEMINI_MODEL: optional(z.string().min(1)).transform((v) => v ?? "gemini-3.5-flash-lite"),
     GROQ_API_KEY: optional(z.string().min(10)),
-    GROQ_MODEL: optional(z.string().min(1)).transform((v) => v ?? "llama-3.1-8b-instant"),
+    GROQ_MODEL: optional(z.string().min(1)).transform((v) => v ?? "openai/gpt-oss-20b"),
     /** hourly caps per kind, shared across instances (ai_usage); beyond them the fallback is used */
-    AI_COMMENTARY_PER_HOUR: optional(z.coerce.number().int().min(0)).transform((v) => v ?? 300),
+    // commentary has a template, so its cap is the smallest: 30 an hour is 720 a day at most
+    AI_COMMENTARY_PER_HOUR: optional(z.coerce.number().int().min(0)).transform((v) => v ?? 30),
     AI_ASK_PER_HOUR: optional(z.coerce.number().int().min(0)).transform((v) => v ?? 60),
     AI_MODERATION_PER_HOUR: optional(z.coerce.number().int().min(0)).transform((v) => v ?? 300),
+    /** model calls per minute across all kinds, under the free tiers' rate limits; commentary may use half */
+    AI_CALLS_PER_MINUTE: optional(z.coerce.number().int().min(1)).transform((v) => v ?? 10),
   })
   .superRefine((env, ctx) => {
     const hasEmail = env.ADMIN_EMAIL !== undefined;

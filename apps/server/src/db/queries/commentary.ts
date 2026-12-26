@@ -22,3 +22,12 @@ export async function ballsWithoutCommentary(db: Pool, matchId: string, limit: n
   );
   return rows;
 }
+
+/** The simulator's current cycle and seed, if it has run. */
+export async function simState(db: Pool, matchId: string): Promise<{ cycle: number; seed: number; nextSeed: number } | null> {
+  const { rows } = await db.query<{ cycle: number; seed: number; next_seed: number }>(
+    'SELECT cycle, seed, next_seed FROM sim_state WHERE match_id = $1', [matchId],
+  );
+  const r = rows[0];
+  return r ? { cycle: r.cycle, seed: r.seed, nextSeed: r.next_seed } : null;
+}

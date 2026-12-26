@@ -13,7 +13,7 @@ A mobile-first second-screen cricket match centre: live score, ball-by-ball feed
 | Sign up and log in (fan); admin seeded from the environment | **Sign in** in the header |
 | Predict the next over (0-5, 6-10, 11+), locked when the over starts, scored after it | **Predict** tab; **Board** tab for the leaderboard |
 | Fan chat: 5 per 10 s, AI moderation (422), presets only if moderation is down (503) | **Chat** tab |
-| One commentary line per ball, AI or a labelled template | Under each ball in the feed |
+| One AI commentary line per ball, **written in advance** for a set of seeded matches (see below), with live AI and then a labelled template as fallbacks | Under each ball in the feed |
 | Ask the match: answers computed from stored balls, with the balls used; refuses predictions | **Ask** tab |
 
 ## Requirements
@@ -91,12 +91,13 @@ Set these on the host. The values below are examples, not real secrets. The serv
 | `SIM_DEV_CONTROLS` | no | `false` | `true` allows pause, resume and reset through `POST /simulate`. Keep `false` (default) in production; `tick` always works. |
 | `MIGRATE_ON_START` | no | `true` | Apply pending migrations at startup (default `true`). The server refuses to start if a migration fails. |
 | `GEMINI_API_KEY` | no | *(from Google AI Studio)* | Turns on AI commentary and AI question classification. Without it (and without `GROQ_API_KEY`), commentary uses template lines and Ask answers what code can match. |
-| `GEMINI_MODEL` | no | `gemini-2.5-flash` | Gemini model name (default `gemini-2.5-flash`). |
+| `GEMINI_MODEL` | no | `gemini-3.5-flash-lite` | Gemini model ID (default `gemini-3.5-flash-lite`). Check it against the provider's list-models endpoint; retired IDs answer 404. |
 | `GROQ_API_KEY` | no | *(from the Groq console)* | Backup provider, tried after Gemini, or alone. |
-| `GROQ_MODEL` | no | `llama-3.1-8b-instant` | Groq model name (default `llama-3.1-8b-instant`). |
-| `AI_COMMENTARY_PER_HOUR` | no | `300` | Commentary calls to the model per hour (default 300). Beyond it, template lines. |
+| `GROQ_MODEL` | no | `openai/gpt-oss-20b` | Groq model ID (default `openai/gpt-oss-20b`). For reasoning models (gpt-oss, qwen3) the server sends low reasoning effort and 512 extra output tokens. |
+| `AI_COMMENTARY_PER_HOUR` | no | `30` | Commentary calls to the model per hour (default 30). Beyond it, template lines. |
 | `AI_ASK_PER_HOUR` | no | `60` | Ask classification calls per hour (default 60). Beyond it, code-only matching. |
 | `AI_MODERATION_PER_HOUR` | no | `300` | Chat moderation calls per hour (default 300). |
+| `AI_CALLS_PER_MINUTE` | no | `10` | Model calls per minute across all kinds (default 10). Commentary may use only half, so chat moderation and Ask keep priority. |
 
 Used only locally, never on the host: `TEST_DATABASE_URL`, the database for `npm test` and `--spawn`. Each run creates and drops its own schema there.
 
@@ -161,12 +162,29 @@ The test fails (exit code 1) if any client misses a ball, receives one twice or 
 
 The live-link run will be added once the app is deployed.
 
+## Commentary written in advance
+
+The demo match is simulated from a seed, so its balls are known before they are played. To give every ball an AI line within free-tier quotas, the lines are **written by AI in advance**:
+- `npm run commentary:precompute -- --matches 12 --max-calls 110` builds each fixed-seed match with `generateScript` and asks Gemini for one line per ball, about 25 balls per call.
+- Each call sends only the ball data and the score up to that ball, and tells the model never to mention later balls.
+- Every line passes the same name and number checks as live lines. Failures are retried once in a smaller batch.
+- The script is paced for the free tier, saves after every call, resumes where it stopped, and stops cleanly on a daily-quota 429 or after `--max-calls`, so quota is left for chat and Ask.
+- The lines are saved in `apps/server/data/commentary-lines.json`, with each ball's seed, index, a hash of its data, and the model.
+
+At runtime:
+- **New loops only play fully covered matches,** in shuffled order, with no repeat until all have been played. **The demo matches therefore repeat.**
+- After each ball is committed and sent, its saved line is sent if the ball's hash matches. Otherwise the live AI path is used, then the template.
+- If the file is missing or no match is fully covered, everything behaves as before: random seeds, live AI, then the template.
+- The loop already in progress at the first start, and the next one, keep the seeds already chosen.
+
+**Security note:** the repo is public, so the saved seeds, the lines and the simulator code let anyone work out the upcoming balls of a match. This is acceptable only because the match is simulated and nothing of value depends on it. It would not be acceptable for a real match, or for predictions with real prizes.
+
 ## What is missing
 
 Stated plainly, so nobody has to find it out:
 
 - **No live link yet.** Deploy steps are above. The live-link load test and the `TRUST_PROXY` check are still to do.
-- **AI not tried against a real provider.** No `GEMINI_API_KEY` or `GROQ_API_KEY` was set during development. Without a key, commentary is all template lines, Ask answers only what code can match (the common questions), and **chat sends only preset phrases and emoji**, by design: nothing unchecked is sent. Set a key to turn on free-text chat.
+- **AI checked with real calls, not under load.** One real call per provider for commentary, moderation and Ask classification returned HTTP 200 and passed the checks (Sat 26 Dec 2026). Free-tier quotas are the providers' own and can change: check their dashboards after deploying. Without a key, commentary is all template lines, Ask answers only what code can match, and **chat sends only preset phrases and emoji**, by design.
 - **Not built:**
   - Redis fan-out across two instances (G1);
   - the innings summary (G2);

@@ -6,6 +6,8 @@ import { providersFromEnv } from "./ai/providers.js";
 import { dbUsageCounter } from "./ai/usage.js";
 import { buildApp } from "./app.js";
 import { RetentionJob } from "./jobs/retention.js";
+import { SavedLines, SeedDeck } from "./ai/precomputed.js";
+import { simState } from "./db/queries/commentary.js";
 import type { ChatMessageDto } from "@krikbuzz/shared";
 import { loadMigrations, migrate } from "./db/migrate.js";
 import { createPoolFromConfig, pgConfigFromEnv } from "./db/pool.js";
@@ -56,6 +58,8 @@ export async function startServer(
     webRoot?: string | null;
     /** tests pass fake providers (a stalled one, a failing one); default: from the keys in env */
     aiProviders?: LlmProvider[];
+    /** tests pass their own; default: apps/server/data/commentary-lines.json (empty if missing) */
+    savedLines?: SavedLines;
   } = {},
 ): Promise<Started> {
   const env = loadEnv(source);
@@ -88,6 +92,7 @@ export async function startServer(
     providers: options.aiProviders ?? providersFromEnv(env),
     usage: dbUsageCounter(pool),
     hourlyCap: { commentary: env.AI_COMMENTARY_PER_HOUR, ask: env.AI_ASK_PER_HOUR, moderation: env.AI_MODERATION_PER_HOUR },
+    perMinute: env.AI_CALLS_PER_MINUTE,
     log: (message) => log?.(message),
   });
   // the hub is created after the app; chat reaches it through this once it exists
@@ -118,12 +123,17 @@ export async function startServer(
   publishChat = (matchId, message) => hub.publishExtra(matchId, { type: "chat", ...message });
 
   // commentary is written after the ball is stored and sent: this listener only queues it
+  // lines written in advance (npm run commentary:precompute); with none, everything works as before
+  const savedLines = options.savedLines ?? SavedLines.load();
+  const covered = savedLines.coveredSeeds();
   const commentary = new CommentaryWorker({
+    saved: savedLines,
     pool, ai, matchId: DEMO_MATCH_ID,
     onLine: (line) => hub.publishExtra(DEMO_MATCH_ID, { type: "commentary", ...line }),
+    hasAudience: () => hub.clientCount(DEMO_MATCH_ID) > 0,
     log: (message, error) => app.log.warn({ err: error }, message),
   });
-  sink.onBall((ball) => commentary.onBall(ball));
+  sink.onBall((ball, played) => commentary.onBall(ball, { seed: played.seed, index: played.entry.index }));
   // balls stored while the server was down get a template line; this never delays the start
   void commentary.backfill().catch((error: unknown) => app.log.warn({ err: error }, "commentary backfill failed"));
 
@@ -133,11 +143,20 @@ export async function startServer(
   attachWebSocket(app.server, hub);
 
   if (env.SIM_ENABLED) {
+    // new cycles play only matches with a saved line for every ball, shuffled, no repeat until all
+    // are used. The cycle in progress and the next one keep the seeds already in sim_state.
+    let seedSource = randomSeed;
+    if (covered.length > 0) {
+      const state = await simState(pool, DEMO_MATCH_ID);
+      const deck = new SeedDeck(covered, Math.random, state ? [state.seed, state.nextSeed] : []);
+      seedSource = () => deck.next();
+      app.log.info(`commentary: ${covered.length} matches have AI lines written in advance`);
+    }
     simulator = new Simulator({
       sink,
       intervalMs: simConfig.intervalMs,
       devControls: simConfig.devControls,
-      randomSeed,
+      randomSeed: seedSource,
       onError: (error) => app.log.error({ err: error }, "simulator play failed; retrying on the next tick"),
     });
     // resumes from the stored balls: the next entry is always the cycle's stored ball count

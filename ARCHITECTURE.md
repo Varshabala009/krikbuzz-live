@@ -87,11 +87,24 @@ Scoring happens in the ingest transaction of the over's 6th legal ball: 10 point
 
 There is one adapter (`ai/adapter.ts`) for every model call. Each provider is tried once, with its own timeout, inside a total budget: Gemini, then Groq. Each kind of call (commentary, Ask, moderation) has an hourly cap, counted atomically in `ai_usage` with `INSERT … ON CONFLICT DO UPDATE … RETURNING`. Any failure returns null, and every caller has a deterministic fallback. Keys live only in the server's environment and travel in request headers, so they never appear in a URL or a log. **With no key set, every feature still works on its fallback.**
 
+**Quota.**
+- There is a per-minute budget across all kinds (`AI_CALLS_PER_MINUTE`, default 10). Commentary is low priority and may use only half of it, so moderation and Ask always have room.
+- Commentary also has the smallest hourly cap (30), and it makes no model call while no one is connected: the template line is still stored.
+- A provider that answers 429 is skipped for its `Retry-After`, or else for 30 s, doubling up to 10 minutes. The backup provider is used meanwhile.
+- For reasoning models (gpt-oss), the server asks for low effort and leaves 512 extra output tokens. Otherwise the reasoning uses up the limit and the answer comes back empty.
+
 **Commentary**
 - The ball is stored and sent first. The worker only sees it afterwards, from a queue, so the feed cannot wait on a model. The test stalls the model for 30 s: balls stay on time, and every line is a labelled template.
 - The model receives only that one ball's fields as JSON, kept apart from the instructions.
 - Its line is accepted only if it passes every check: the JSON shape; no markup; every number appears in the input; every player name belongs to that ball; no wicket or boundary claimed that did not happen. Otherwise the template line is used, stored as `source = template` and shown with a "template" tag.
 - `commentary(match_id, seq)` is a primary key, so there is one final line per ball and a late line is discarded. With more than 3 balls waiting, the waiting ones get the template at once. On startup, balls without a line get the template.
+
+**Commentary written in advance**
+- For a fixed set of seeds, `src/precompute-commentary.ts` builds each match with `generateScript` and asks Gemini for one line per ball, in batches of about 25. Each call carries only those balls' own fields and the score after each, and tells the model never to mention later balls.
+- Every line passes `acceptAiLine`, and the lines are stored in `apps/server/data/commentary-lines.json` by seed and ball index, with a hash of exactly the fields the model saw.
+- New cycles draw seeds from a shuffled deck of fully covered seeds (`SeedDeck`), so the matches repeat.
+- The sink passes each listener the played entry (seed and index, server-side only). After the commit and the broadcast, the worker sends the saved line if the live ball's hash matches and the line still passes the checks. Otherwise it uses the live AI, then the template. Backfill after a restart uses the saved lines for the current cycle, whose seed is in `sim_state`.
+- The repo is public, so the file and the seeds let anyone work out upcoming balls. That is acceptable only because the match is simulated.
 
 **Ask the match**
 1. Code matches the question to one of the fixed intents: score, batter, top scorer, bowler, best bowler, over, range of overs, last over, wickets, run rate. Predictions and questions about other matches are refused before anything else. A missing or ambiguous name gets one clarifying question.

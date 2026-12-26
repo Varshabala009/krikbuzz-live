@@ -15,7 +15,8 @@
     "start:local": "npm run start:local -w @krikbuzz/server",
     "migrate": "npm run build && npm run migrate -w @krikbuzz/server",
     "loadtest": "npm run build && node scripts/dist/loadtest.js",
-    "reconnect-test": "npm run build && node scripts/dist/reconnect-test.js"
+    "reconnect-test": "npm run build && node scripts/dist/reconnect-test.js",
+    "commentary:precompute": "npm run build:shared && npm run build -w @krikbuzz/server && npm run commentary:precompute -w @krikbuzz/server --"
   },
   "engines": {
     "node": ">=22.14"

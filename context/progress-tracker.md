@@ -280,6 +280,42 @@ Update this file after every meaningful implementation change.
     - typecheck and build exit 0.
     The first full run had one failure, the hub's "two missed pongs" test, which uses 200 ms timers and expected 1 socket but saw 0 at 500 ms. It passed alone and in the next two full runs, so it is a timing flake under load. It was not changed.
 
+- **AI providers fixed, and quota protection (Sat 26 Dec 2026).**
+  - **Cause of the 404s:** both default model IDs were dead, not the URLs.
+    - Gemini answered "`gemini-2.5-flash` is no longer available to new users", although the list still shows it.
+    - Groq's list no longer has `llama-3.1-8b-instant`.
+  - Both lists include the new defaults: `GEMINI_MODEL=gemini-3.5-flash-lite` and `GROQ_MODEL=openai/gpt-oss-20b`.
+  - **gpt-oss:** with a 20-token limit, Groq returned 400 `json_validate_failed` with empty output, because the reasoning used up the tokens. Reasoning models now get `reasoning_effort: low`, `include_reasoning: false` and `max_completion_tokens` = limit + 512.
+  - **Quota:**
+    - `AI_CALLS_PER_MINUTE` (default 10) across all kinds, with commentary at low priority, limited to half;
+    - the commentary hourly cap dropped from 300 to 30;
+    - no commentary model call while no socket is connected;
+    - after a 429, the provider is skipped for its Retry-After, or 30 s doubling to 10 min, and the backup is used meanwhile.
+  - **Real calls**, one per provider per task, all HTTP 200:
+    - commentary lines passed the checks;
+    - clean chat was `allow`, and an abusive message the word list misses was `block`;
+    - the Ask question was classified as `run_rate`.
+
+    Gemini commentary took 1.6 s against the 2 s budget.
+  - **Tests:** `test/ai/quota.test.ts` (9, new), and an audience test in `commentaryWorker.test.ts`.
+
+- **Commentary written in advance, and vitest workers capped at 2 (Sat 26 Dec 2026).**
+  - **Saved:** 6 matches fully covered (seeds 11, 23, 37, 41, 59, 73) and 2,015 lines in `apps/server/data/commentary-lines.json`, all from `gemini-3.5-flash-lite`.
+  - **Not covered yet:**
+    - seeds 67 and 89 are 8 lines short each; those batches hit repeated 503s;
+    - seed 97 was not reached;
+    - seeds 103, 113 and 127 were not started.
+
+    Rerunning the same command resumes from the missing lines.
+  - **Lines rejected by the checks:** 12 in all (7 on the first 3 matches, then 5). At least 2 of the 7 were wrong rejections (a six off a no-ball, four leg-byes); the boundary rule is fixed. Every rejected line was retried.
+  - **Gemini 503s:** 24 retries in the 12-match run alone. No daily-quota 429 was hit.
+  - **Runtime:**
+    - new cycles draw only covered seeds (shuffled, no repeat until all are used);
+    - the saved line is sent after the commit if the hash matches; otherwise live AI, then the template;
+    - with no file, everything behaves as before.
+  - **Tests:** `test/ai/precomputed.test.ts` (12), including a full covered match with 0 live calls, a hash mismatch, and a restart with backfill. There are also 2 new check tests.
+  - **Checks run:** `npm test` twice, both runs shared 118, server 398, web 53, all passed (server about 108 s with 2 workers). Typecheck and build exit 0.
+
 ## In Progress
 
 - Nothing.

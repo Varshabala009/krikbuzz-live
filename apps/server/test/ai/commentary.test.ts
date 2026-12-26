@@ -53,6 +53,16 @@ describe('the AI line checks', () => {
     expect(acceptAiLine(reply(line), ball())).toBeNull();
   });
 
+  it('accept a six off a no-ball, four leg-byes, and the target, all true to the ball', () => {
+    const nb6 = ball({ legal: false, batterRuns: 6, extraType: 'noball', extraRuns: 1, totalRuns: 7, extras: { ...none, noBalls: 1 } });
+    expect(acceptAiLine(reply('No-ball and Rao hits it for six!'), nb6)).not.toBeNull();
+    const lb4 = ball({ batterRuns: 0, extraType: 'legbye', extraRuns: 4, totalRuns: 4, extras: { ...none, legByes: 4 } });
+    expect(acceptAiLine(reply('Off the pad and away for four leg-byes.'), lb4)).not.toBeNull();
+    expect(acceptAiLine(reply('Two leg-byes, and a four claimed.'), ball({ batterRuns: 0, extraType: 'legbye', extraRuns: 2, totalRuns: 2, extras: { ...none, legByes: 2 } }))).toBeNull();
+    const chasing = ball({ innings: 2, score: { ...ball().score, innings: 2, target: 187 } });
+    expect(acceptAiLine(reply('Rao drives for four, chasing 187.'), chasing)).not.toBeNull();
+  });
+
   it('reject a boundary on a dot ball, and anything that is not the JSON shape', () => {
     expect(acceptAiLine(reply('Rao smashes it to the fence!'), ball({ batterRuns: 0, totalRuns: 0 }))).toBeNull();
     expect(acceptAiLine('Rao hits four', ball())).toBeNull();
@@ -93,6 +103,6 @@ describe('the AI adapter', () => {
   });
 
   it('withTimeout never throws', async () => {
-    expect(await withTimeout(async () => { throw new Error('boom'); }, 50)).toEqual({ ok: false, reason: 'boom' });
+    expect(await withTimeout(async () => { throw new Error('boom'); }, 50)).toMatchObject({ ok: false, reason: 'boom' });
   });
 });
