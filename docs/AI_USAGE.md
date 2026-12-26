@@ -547,3 +547,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 **What this shows, honestly:** with `gemini-3.5-flash-lite` from this machine, a call often takes longer than the 2 s budget, less the time spent counting in the hosted database. Most event balls therefore got their saved line. The feed was never delayed: balls, the saved lines and the fallbacks all worked as designed. Options for the author, none of them taken: keep the database counting outside the 2 s; host the server nearer to Google; or accept that live lines are rare.
 
 **Where AI was not used:** no saved lines were regenerated or edited. Ask still computes every number in code; the model only classifies.
+
+### Follow-up: 4 s limit and minimal thinking (Sat 26 Dec 2026)
+
+- The model now gets 4 s, counted after the database counting. Google's docs say `gemini-3.5-flash-lite` thinks by default at "minimal", the lowest level; thinking cannot be turned off, and its tokens count against the output limit. Live commentary sets `thinkingLevel: "minimal"` explicitly and allows 120 output tokens. Chat checks and Ask requests are unchanged.
+- New tests: a slow line attaches to its own ball after newer balls arrive, with no ball delayed; the model gets its whole budget after the counting; the Gemini request carries the thinking setting only for live commentary.
+- `.env` was changed by the author so the app and the tests both use a local database. This run used the local database, not the hosted one.
+- **5-minute watch, one viewer:** 119 balls, each with exactly one line: 13 live, 106 saved, 0 template. Of 18 wickets, fours and sixes, 13 got a live line, 2 timed out (saved line), and 3 were over the 5-a-minute cap (saved line). 15 Gemini calls: 13 answered in 930 to 3,450 ms (average 1,555 ms); the 2 timeouts were at 4,014 ms. No 429s, rejected lines or errors. Lines reached the viewer on average 283 ms after their ball, at most 4.0 s.
+- As asked, no further tuning was tried.

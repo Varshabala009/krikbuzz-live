@@ -95,12 +95,13 @@ There is one adapter (`ai/adapter.ts`) for every model call. Each provider is tr
 - Every call is logged with its feature, provider, model, time taken, result and fallback, and also stored in `ai_calls`. Keys, prompts, replies and chat text are never logged or stored.
 
 **Commentary**
-- The ball is stored and sent first. The worker only sees it afterwards, from a queue, so the feed cannot wait on a model. The test stalls the model for 30 s: balls stay on time, and the event's line falls back within the 2 s budget.
+- The ball is stored and sent first. The worker only sees it afterwards, from a queue, so the feed cannot wait on a model. The test stalls the model for 30 s: balls stay on time, and the event's line falls back after the 4 s budget. Another test plays two newer balls while a slow live line is being written: none waits, and the line lands on its own ball.
 - **Ordinary balls** get their saved line (see below) or the template. They make no model call.
 - **Wickets, fours and sixes** (`ai/liveCommentary.ts`) get a live Gemini call, but only while a viewer is connected, the worker is not behind (at most 3 waiting), live commentary is not paused, and the database counts are under the caps.
   - The model receives only that ball's fields and the score after it, as JSON kept apart from the instructions, and must answer `{"line": "..."}`.
   - The line must pass `acceptAiLine`: the JSON shape; no markup; every number appears in the input; every player name belongs to that ball; no wicket or boundary claimed that did not happen. It must also pass a deny-list for things the data does not hold: shot names and directions, fielders and fielding positions, the crowd, the pitch, the type of delivery and the weather.
-  - The whole budget, counting included, is 2 s. Otherwise the ball gets its saved line, then the template.
+  - The database counting runs first; then the model gets the full 4 s. The request asks for `thinkingLevel: "minimal"` (Gemini 3.x can't turn thinking off, and thinking tokens count against the limit) and at most 120 output tokens. Otherwise the ball gets its saved line, then the template.
+  - Lines are written one ball at a time, so a slow live call can hold up the next balls' lines (never the balls) by up to 4 s. With 3 or more balls waiting, an event skips the live call.
   - After a 429, or 3 failures in a row, live calls pause for 60 s. After the pause, the next event is a single probe: success resumes, failure pauses again. Only this pause state is in memory.
   - Groq is never used for commentary.
 - `commentary(match_id, seq)` is a primary key, so there is one final line per ball and a late answer is discarded. A live line is stored with `written_live = true`, and the page shows a "Live AI" tag only on those. Template lines are tagged "Auto". On startup, balls without a line get their saved line or the template, with no model call.

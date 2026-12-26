@@ -10,6 +10,8 @@ export interface CompletionRequest {
   /** the data: one delivery, one chat message or one question, as JSON */
   user: string;
   maxTokens: number;
+  /** Gemini 3.x thinking level; only live commentary sets it ("minimal", the lowest supported) */
+  thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high';
 }
 
 export interface LlmProvider {

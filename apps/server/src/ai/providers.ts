@@ -37,7 +37,11 @@ export function geminiProvider(apiKey: string, model: string, fetchFn: Fetch = f
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: request.system }] },
           contents: [{ role: 'user', parts: [{ text: request.user }] }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: request.maxTokens, responseMimeType: 'application/json' },
+          generationConfig: {
+            temperature: 0.4, maxOutputTokens: request.maxTokens, responseMimeType: 'application/json',
+            // Gemini 3.x thinks before answering; "minimal" is the lowest level it supports
+            ...(request.thinkingLevel ? { thinkingConfig: { thinkingLevel: request.thinkingLevel } } : {}),
+          },
         }),
       });
       if (!res.ok) throw httpError(res);

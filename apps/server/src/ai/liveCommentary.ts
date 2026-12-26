@@ -7,7 +7,8 @@ import { acceptAiLine, MAX_LINE } from './commentary.js';
 
 /** Gemini's free tier is 15 calls a minute and 500 a day for everything: commentary gets this much. */
 export const LIVE_LIMITS = { perMinute: 5, perHour: 40, perDay: 200 } as const;
-export const LIVE_TIMEOUT_MS = 2000;
+/** the model's time to answer; the database counting happens before it starts */
+export const LIVE_TIMEOUT_MS = 4000;
 export const PAUSE_MS = 60_000;
 export const FAILURES_BEFORE_PAUSE = 3;
 
@@ -81,7 +82,10 @@ export function liveRequest(ball: BallDto): CompletionRequest {
       `Reply with JSON only, exactly {"line": "<at most ${MAX_LINE - 20} characters, plain text, present tense, no emoji>"}.`,
     ].join(' '),
     user: JSON.stringify(facts),
-    maxTokens: 80,
+    // one line of at most 140 characters is about 40 tokens; thinking at "minimal" may still
+    // use a few, and they count against this limit, so leave room without inviting length
+    maxTokens: 120,
+    thinkingLevel: 'minimal',
   };
 }
 
@@ -90,7 +94,7 @@ export interface LiveCommentaryOptions {
   /** Gemini only: Groq is the backup for chat checks and Ask, never for commentary */
   provider: LlmProvider | null;
   limits?: { perMinute: number; perHour: number; perDay: number };
-  /** the whole budget for this ball, from when it is picked up */
+  /** the model's time to answer, counted from the call itself (not the database counting) */
   timeoutMs?: number;
   pauseMs?: number;
   /** one entry per call and per skip; never keys, prompts or chat text */
@@ -128,7 +132,6 @@ export class LiveCommentary {
 
   /** `fallback` is only for the log: what the ball gets if this gives no line. */
   async write(ball: BallDto, fallback: Fallback): Promise<LiveOutcome> {
-    const started = this.now();
     const skip = (reason: SkipReason): LiveOutcome => {
       this.opts.log?.({ feature: 'commentary', skipped: reason, fallback, seq: ball.seq });
       return { line: null, reason };
@@ -156,9 +159,9 @@ export class LiveCommentary {
     }
     if (++this.calls % 200 === 0) void pruneAiCalls(this.opts.pool).catch(() => undefined);
 
+    // the counting above is done; the full budget is the model's
     const callStart = this.now();
-    const left = Math.max(1, this.timeoutMs - (callStart - started));
-    const reply = await withTimeout((signal) => provider.complete(liveRequest(ball), signal), left);
+    const reply = await withTimeout((signal) => provider.complete(liveRequest(ball), signal), this.timeoutMs);
     const ms = this.now() - callStart;
     let result: CallResult;
     let line: string | null = null;

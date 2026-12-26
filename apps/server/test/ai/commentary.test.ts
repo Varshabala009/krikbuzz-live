@@ -106,3 +106,20 @@ describe('the AI adapter', () => {
     expect(await withTimeout(async () => { throw new Error('boom'); }, 50)).toMatchObject({ ok: false, reason: 'boom' });
   });
 });
+
+describe('Gemini request: thinking level only when asked', () => {
+  it('live commentary sends thinkingLevel "minimal"; other requests send no thinking setting', async () => {
+    const { geminiProvider } = await import('../../src/ai/providers.js');
+    const bodies: { generationConfig: Record<string, unknown> }[] = [];
+    const fetchFn = (async (_url: string, init: { body: string }) => {
+      bodies.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"line":"x"}' }] } }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const p = geminiProvider('k'.repeat(20), 'gemini-3.5-flash-lite', fetchFn);
+    const signal = new AbortController().signal;
+    await p.complete({ system: 's', user: 'u', maxTokens: 120, thinkingLevel: 'minimal' }, signal);
+    await p.complete({ system: 's', user: 'u', maxTokens: 60 }, signal);
+    expect(bodies[0]?.generationConfig).toMatchObject({ maxOutputTokens: 120, thinkingConfig: { thinkingLevel: 'minimal' } });
+    expect(bodies[1]?.generationConfig).not.toHaveProperty('thinkingConfig');
+  });
+});

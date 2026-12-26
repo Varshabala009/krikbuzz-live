@@ -4,7 +4,7 @@ import { ProviderHttpError } from '../../src/ai/adapter.js';
 import type { LlmProvider } from '../../src/ai/adapter.js';
 import { CommentaryWorker } from '../../src/ai/commentaryWorker.js';
 import type { CommentaryLine } from '../../src/ai/commentaryWorker.js';
-import { acceptLiveLine, isEventBall, LiveCommentary } from '../../src/ai/liveCommentary.js';
+import { acceptLiveLine, isEventBall, LiveCommentary, liveRequest } from '../../src/ai/liveCommentary.js';
 import type { LiveCommentaryOptions } from '../../src/ai/liveCommentary.js';
 import { ballHash, SavedLines, scriptBallDto } from '../../src/ai/precomputed.js';
 import { templateLine } from '../../src/ai/commentary.js';
@@ -90,8 +90,8 @@ describeDb('live commentary', { timeout: REAL_TIME_TEST_TIMEOUT_MS }, () => {
     expect((await calls())[0]).toEqual({ result: 'ok', fallback: null });
   });
 
-  it('a 30 s AI stall never delays a ball; the event falls back within the real 2 s budget', async () => {
-    const s = setup(stalledProvider(), { live: { timeoutMs: 2000 } });
+  it('a 30 s AI stall never delays a ball; the event falls back after the real 4 s budget', async () => {
+    const s = setup(stalledProvider(), { live: { timeoutMs: 4000 } });
     const started: number[] = [];
     for (let i = 0; i < eventSeq + 2; i++) {
       const t = Date.now();
@@ -104,7 +104,7 @@ describeDb('live commentary', { timeout: REAL_TIME_TEST_TIMEOUT_MS }, () => {
     const line = s.lines.find((l) => l.seq === eventSeq)!;
     expect(line).toMatchObject({ source: 'ai', text: expect.stringMatching(/^Saved: /) });
     expect(line.writtenLive).toBeUndefined();
-    expect(line.at - ballAt).toBeLessThan(2800);
+    expect(line.at - ballAt).toBeLessThan(5000);
     expect(s.sent.map((b) => b.seq)).toEqual(Array.from({ length: eventSeq + 2 }, (_, i) => i + 1));
   });
 
@@ -185,6 +185,48 @@ describeDb('live commentary', { timeout: REAL_TIME_TEST_TIMEOUT_MS }, () => {
     await new Promise((r) => setTimeout(r, 900)); // the answer has now arrived, too late
     expect(s.lines.filter((l) => l.seq === eventSeq)).toHaveLength(1);
     expect((await rows()).filter((r) => r.seq === eventSeq)).toEqual([expect.objectContaining({ text: expect.stringMatching(/^Saved: /), written_live: false })]);
+  });
+
+  it('a slow line attaches to its own ball after newer balls arrive, and none of them waits', async () => {
+    const s = setup(slowProvider(1200), { live: { timeoutMs: 4000 } });
+    const tickMs: number[] = [];
+    // the event, then two more balls straight away, while its live line is still being written
+    for (let i = 0; i < eventSeq + 2; i++) {
+      const t = Date.now();
+      await s.sim.tick();
+      tickMs.push(Date.now() - t);
+    }
+    expect(Math.max(...tickMs)).toBeLessThan(1000);
+    const sentBefore = s.lines.find((l) => l.seq === eventSeq);
+    expect(sentBefore).toBeUndefined(); // newer balls are out; the event's line is not yet
+    expect(s.sent.at(-1)?.seq).toBe(eventSeq + 2);
+    await s.worker.idle();
+    const event = dtos[FIRST_EVENT] as BallDto;
+    const line = s.lines.find((l) => l.seq === eventSeq)!;
+    expect(line).toMatchObject({ writtenLive: true, text: `What a moment for ${event.striker}!` });
+    const stored = await rows();
+    expect(stored.find((r) => r.seq === eventSeq)).toMatchObject({ written_live: true, text: line.text });
+    // the newer balls kept their own lines, and every ball has exactly one
+    expect(stored.map((r) => r.seq)).toEqual(Array.from({ length: eventSeq + 2 }, (_, i) => i + 1));
+    expect(new Set(s.lines.map((l) => l.seq)).size).toBe(s.lines.length);
+  });
+
+  it('the database counting happens before the 4 s budget starts', async () => {
+    let callAt = 0;
+    const provider: LlmProvider = { name: 'gemini', complete: () => { callAt = Date.now(); return new Promise(() => undefined); } };
+    const live = new LiveCommentary({ pool: db.pool, provider, timeoutMs: 400 });
+    const t = Date.now();
+    await live.write(EVENTS[0] as BallDto, 'saved');
+    const end = Date.now();
+    expect(end - callAt).toBeGreaterThanOrEqual(390); // the model got its whole budget
+    expect(callAt - t).toBeGreaterThanOrEqual(0);
+  });
+
+  it('asks Gemini for the lowest thinking level and a short answer', () => {
+    const request = liveRequest(EVENTS[0] as BallDto);
+    expect(request.thinkingLevel).toBe('minimal');
+    expect(request.maxTokens).toBeGreaterThanOrEqual(80);
+    expect(request.maxTokens).toBeLessThanOrEqual(160);
   });
 
   it('backfills balls stored without a line (after a restart), with no model call', async () => {
