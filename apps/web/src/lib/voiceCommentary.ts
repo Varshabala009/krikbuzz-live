@@ -29,8 +29,25 @@ export function pickVoice(voices: readonly SpeechSynthesisVoice[]): SpeechSynthe
   return voices.find((v) => lang(v) === 'en-in') ?? voices.find((v) => lang(v).startsWith('en')) ?? null;
 }
 
-export type Priority = 1 | 2 | 3;
-export interface Line { text: string; priority: Priority; seq: number; at: number; excited: boolean; interrupt: boolean }
+/** 0: a short call for an ordinary ball (never queued); 1: over-end score; 2: four or six; 3: wicket or hype */
+export type Priority = 0 | 1 | 2 | 3;
+/** big: a four, six, wicket or hype line, which may cut in on a short call */
+export interface Line { text: string; priority: Priority; seq: number; at: number; excited: boolean; interrupt: boolean; big?: boolean }
+
+const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'];
+const counted = (n: number, one: string, many: string) => (n === 1 ? `${one}.` : `${WORDS[n] ?? n} ${many}.`);
+
+/** The very short call for an ordinary ball, from its exact runs and extras. */
+export function shortCall(ball: BallDto): string {
+  const n = ball.totalRuns;
+  switch (ball.extraType) {
+    case 'wide': return n === 1 ? 'Wide.' : `Wide, ${(WORDS[n] ?? String(n)).toLowerCase()} runs.`;
+    case 'noball': return n === 1 ? 'No ball.' : `No ball, ${(WORDS[n] ?? String(n)).toLowerCase()} runs.`;
+    case 'legbye': return counted(ball.extraRuns, 'Leg bye', 'leg byes');
+    case 'bye': return counted(ball.extraRuns, 'Bye', 'byes');
+    default: return n === 0 ? 'Dot ball.' : counted(n, 'One run', 'runs');
+  }
+}
 
 /**
  * What to say for a ball, or null. A hype line, when there is one, is all that is said. Never
@@ -41,14 +58,14 @@ export function lineFor(ball: BallDto, hype: Hype | null, now: number): Line | n
   const overEnd = endsOver(ball);
   const score = `${ball.score.runs} for ${ball.score.wickets}`;
   const base = { seq: ball.seq, at: now, excited: event === 'six' || event === 'wicket', interrupt: event === 'wicket' };
-  if (hype) return { ...base, text: hype.text, priority: 3 };
+  if (hype) return { ...base, text: hype.text, priority: 3, big: true };
   const said = event === 'wicket' ? `Wicket! ${ball.wicket?.playerOut ?? ball.striker} is out.`
     : event === 'six' ? `Six! ${ball.striker}.`
       : event === 'four' ? `Four! ${ball.striker}.`
         : null;
   const endText = overEnd ? (ball.score.status !== 'in_progress' ? `End of the innings: ${score}.` : `End of over ${ball.over + 1}: ${score}.`) : null;
-  if (!said && !endText) return null;
-  return { ...base, text: [said, endText].filter(Boolean).join(' '), priority: said ? (event === 'wicket' ? 3 : 2) : 1 };
+  if (!said && !endText) return { ...base, text: shortCall(ball), priority: 0 };
+  return { ...base, text: [said, endText].filter(Boolean).join(' '), priority: said ? (event === 'wicket' ? 3 : 2) : 1, big: said !== null };
 }
 
 export type Blocker = 'hidden' | 'offline' | 'speech';
@@ -98,7 +115,11 @@ export class VoiceCommentary {
     // the browser can drop an utterance without ever firing end or error; then this line would
     // stay "speaking" forever and every moment after it would only wait, never be heard
     if (this.speaking && this.lost(this.speaking)) { this.speaking = null; this.utterance = null; this.waiting = null; }
+    // a short call: only into silence, never queued
+    if (line.priority === 0) { if (!this.speaking && !this.waiting) this.start(line); return; }
     if (!this.speaking) { this.start(line); return; }
+    // a big moment cuts in on a short call
+    if (line.big && this.speaking.priority === 0) { this.stopAll(); this.start(line); return; }
     if (line.interrupt && !this.speaking.interrupt) { this.stopAll(); this.start(line); return; }
     // one waiting line: always the newest important one
     if (!this.waiting || line.priority >= this.waiting.priority || this.now() - this.waiting.at > MAX_WAIT_MS) this.waiting = line;

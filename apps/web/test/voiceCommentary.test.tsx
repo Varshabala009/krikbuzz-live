@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { VoiceToggle } from '../src/components/VoiceToggle.js';
 import { claimSpeech, releaseSpeech, speechInUse } from '../src/lib/speechBus.js';
-import { LOST_AFTER_MS, lineFor, MAX_WAIT_MS, pickVoice, VoiceCommentary } from '../src/lib/voiceCommentary.js';
+import { LOST_AFTER_MS, lineFor, shortCall, MAX_WAIT_MS, pickVoice, VoiceCommentary } from '../src/lib/voiceCommentary.js';
 import { ball, score } from './helpers.js';
 
 const v = (lang: string, name = lang) => ({ lang, name }) as SpeechSynthesisVoice;
@@ -86,7 +86,7 @@ describe('the button and the voice', () => {
 describe('what is spoken', () => {
   it('hype lines, fours, sixes, wickets and the over-end score; a hype line alone; no AI line needed', () => {
     const now = 0;
-    expect(lineFor(ball(3), null, now)).toBeNull(); // a single: nothing
+    expect(lineFor(ball(3), null, now)).toMatchObject({ text: 'One run.', priority: 0 }); // a single: a short call, lowest priority
     expect(lineFor(four(3), null, now)?.text).toBe('Four! Rao.');
     expect(lineFor(six(3), null, now)?.text).toBe('Six! Rao.');
     expect(lineFor(out(3), null, now)?.text).toBe('Wicket! Rao is out.');
@@ -213,5 +213,54 @@ describe('stops, then resumes with new balls only', () => {
     expect(hook).toContain('if (!ball || ball.seq !== animateSeq) return;');
     const feed = readFileSync(new URL('../src/hooks/useMatchFeed.ts', import.meta.url), 'utf8');
     expect(feed).toContain('// the ball that may animate: one that arrived on its own while live, never a replayed batch');
+  });
+});
+
+describe('a short call on every other live ball', () => {
+  const x = (seq: number, e: Partial<import('@krikbuzz/shared').BallDto>) => ball(seq, { ballInOver: 0, ...e });
+  it('uses the exact runs and extras', () => {
+    expect(shortCall(x(1, { batterRuns: 0, totalRuns: 0 }))).toBe('Dot ball.');
+    expect(shortCall(x(1, {}))).toBe('One run.');
+    expect(shortCall(x(1, { batterRuns: 2, totalRuns: 2 }))).toBe('Two runs.');
+    expect(shortCall(x(1, { batterRuns: 3, totalRuns: 3 }))).toBe('Three runs.');
+    expect(shortCall(x(1, { legal: false, batterRuns: 0, extraType: 'wide', extraRuns: 1, totalRuns: 1 }))).toBe('Wide.');
+    expect(shortCall(x(1, { legal: false, batterRuns: 0, extraType: 'wide', extraRuns: 5, totalRuns: 5 }))).toBe('Wide, five runs.');
+    expect(shortCall(x(1, { legal: false, batterRuns: 0, extraType: 'noball', extraRuns: 1, totalRuns: 1 }))).toBe('No ball.');
+    expect(shortCall(x(1, { legal: false, batterRuns: 1, extraType: 'noball', extraRuns: 1, totalRuns: 2 }))).toBe('No ball, two runs.');
+    expect(shortCall(x(1, { batterRuns: 0, extraType: 'legbye', extraRuns: 1, totalRuns: 1 }))).toBe('Leg bye.');
+    expect(shortCall(x(1, { batterRuns: 0, extraType: 'legbye', extraRuns: 2, totalRuns: 2 }))).toBe('Two leg byes.');
+    expect(shortCall(x(1, { batterRuns: 0, extraType: 'bye', extraRuns: 4, totalRuns: 4 }))).toBe('Four byes.');
+  });
+
+  it('12 balls in a row: each spoken or skipped for a stated reason; no big moment is lost', () => {
+    const f = fake();
+    f.vc.setEnabled(true); f.end(); // "Commentary on" done
+    const hype = { kind: 'two_wickets' as const, text: 'Two wickets in 4 balls! What a turnaround!' };
+    const steps: [string, () => void, string | null][] = [
+      ['1 dot, into silence: spoken', () => f.vc.onLiveBall(x(1, { batterRuns: 0, totalRuns: 0 }), null), 'Dot ball.'],
+      ['2 single, during a short call: skipped, never queued', () => f.vc.onLiveBall(x(2, {}), null), null],
+      ['   (the dot ball ends)', () => f.end(), null],
+      ['3 wide, into silence: spoken', () => f.vc.onLiveBall(x(3, { legal: false, batterRuns: 0, extraType: 'wide', extraRuns: 1, totalRuns: 1 }), null), 'Wide.'],
+      ['4 four, during a short call: cuts in', () => f.vc.onLiveBall(x(4, { batterRuns: 4, totalRuns: 4, striker: 'Rao' }), null), 'Four! Rao.'],
+      ['5 two, while the four speaks: skipped', () => f.vc.onLiveBall(x(5, { batterRuns: 2, totalRuns: 2 }), null), null],
+      ['6 six, while the four speaks: waits', () => { f.vc.onLiveBall(x(6, { batterRuns: 6, totalRuns: 6, striker: 'Rao' }), null); expect(f.vc.waiting?.seq).toBe(6); }, null],
+      ['7 leg bye, with a line waiting: skipped', () => f.vc.onLiveBall(x(7, { batterRuns: 0, extraType: 'legbye', extraRuns: 1, totalRuns: 1 }), null), null],
+      ['   (the four ends: the waiting six is spoken)', () => f.end(), 'Six! Rao.'],
+      ['   (the six ends)', () => f.end(), null],
+      ['8 no ball, into silence: spoken', () => f.vc.onLiveBall(x(8, { legal: false, batterRuns: 0, extraType: 'noball', extraRuns: 1, totalRuns: 1 }), null), 'No ball.'],
+      ['9 wicket, during a short call: cuts in', () => f.vc.onLiveBall(x(9, { batterRuns: 0, totalRuns: 0, wicket: { type: 'bowled', playerOut: 'Rao', newBatter: 'Dev' } } as never), null), 'Wicket! Rao is out.'],
+      ['10 dot, while the wicket speaks: skipped', () => f.vc.onLiveBall(x(10, { batterRuns: 0, totalRuns: 0 }), null), null],
+      ['11 over-end single, while the wicket speaks: waits', () => { f.vc.onLiveBall(ball(12, { seq: 11, ballInOver: 5, over: 0 }), null); expect(f.vc.waiting).toMatchObject({ seq: 11, priority: 1, text: expect.stringMatching(/^End of over 1: /) }); }, null],
+      ['12 hype line, while the wicket speaks: replaces the waiting score (more important)', () => { f.vc.onLiveBall(x(12, { batterRuns: 0, totalRuns: 0 }), hype); expect(f.vc.waiting?.seq).toBe(12); }, null],
+      ['   (the wicket ends: the hype line is spoken)', () => f.end(), hype.text],
+    ];
+    for (const [why, act, said] of steps) {
+      const before = f.spoken.length;
+      act();
+      expect(f.spoken.slice(before).map((u) => u.text), why).toEqual(said ? [said] : []);
+    }
+    const all = f.spoken.map((u) => u.text);
+    for (const big of ['Four! Rao.', 'Six! Rao.', 'Wicket! Rao is out.', hype.text]) expect(all, 'big moments are never lost').toContain(big);
+    expect(f.synth.cancel).toHaveBeenCalledTimes(2); // only the two cut-ins
   });
 });
