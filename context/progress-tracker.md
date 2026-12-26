@@ -252,6 +252,17 @@ Update this file after every meaningful implementation change.
       - the history matched.
   - **Not verified:** moderation by a real model (no key is set). **Without a key, only presets and emoji can be sent**, as design-spec §7 requires.
 
+- **Docs: `ARCHITECTURE.md` and the README (Sat 26 Dec 2026).**
+  - `ARCHITECTURE.md` at the repo root, written from the code. It covers:
+    - a diagram of the parts and the invariants;
+    - the reconnect algorithm, server and client;
+    - the simulator rules and prediction locking;
+    - the AI guardrails;
+    - what breaks first at 100,000 fans;
+    - what is not built.
+  - README: a status line, a feature table with where to see each feature, an API table, the AI variables, and a "What is missing" section.
+  - **Gap found while writing:** there is **no retention job**, so the tables grow by about 34,000 balls a day. This must be built or watched before deploying to a small free-tier database.
+
 ## In Progress
 
 - Nothing.

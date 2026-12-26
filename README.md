@@ -2,7 +2,19 @@
 
 A mobile-first second-screen cricket match centre: live score, ball-by-ball feed, predictions, moderated chat and grounded "Ask the match" answers, built to stay correct on bad networks. The demo match is **simulated**: "Coastal Comets vs Highland Hawks", with fictional players.
 
-> **Status (Sat 26 Dec 2026):** the server is built through U6: scoring engine, migrations, simulator, ball storage, REST reads, WebSocket replay then live, and sign-up, login and admin simulate. The web client shows the live score and feed, recovers missed balls, and has sign-in. Predictions, chat, commentary and Ask are not built yet, and nothing is deployed yet. `context/progress-tracker.md` has the details.
+> **Status (Sat 26 Dec 2026):** M1 to M7 are built and tested locally: auth and roles, the sequenced live feed, WebSocket replay then live, predictions with locking and a leaderboard, moderated chat, AI commentary with a template fallback, Ask the match, and the mobile web client. **Not yet done:** deploy (no live link yet), retention of old cycles, and a check of the AI against a real provider (no key was set during development). See [What is missing](#what-is-missing). [ARCHITECTURE.md](ARCHITECTURE.md) explains how it works.
+
+## What it does
+
+| Feature | Where to see it |
+| --- | --- |
+| Live score and ball-by-ball feed, updated over a WebSocket | The page header and the **Balls** tab |
+| Reconnect with no gaps or duplicates: the client resumes with `since` | Turn off the network, wait, turn it back on: the badge shows Reconnecting, then Catching up, then Live, and the feed fills in order |
+| Sign up and log in (fan); admin seeded from the environment | **Sign in** in the header |
+| Predict the next over (0-5, 6-10, 11+), locked when the over starts, scored after it | **Predict** tab; **Board** tab for the leaderboard |
+| Fan chat: 5 per 10 s, AI moderation (422), presets only if moderation is down (503) | **Chat** tab |
+| One commentary line per ball, AI or a labelled template | Under each ball in the feed |
+| Ask the match: answers computed from stored balls, with the balls used; refuses predictions | **Ask** tab |
 
 ## Requirements
 
@@ -36,6 +48,25 @@ Open http://localhost:3000 for the web app: the server serves `apps/web/dist`, b
 | `npm run migrate` | Builds, then applies pending migrations to `DATABASE_URL`. The server also does this at startup. |
 | `npm run loadtest` | 50-client WebSocket load test (see below) |
 | `npm run reconnect-test` | Reconnect and hard-kill recovery test (see below) |
+
+## API
+
+All errors use `{"error": {"code", "message"}}`. `over` and `ballInOver` are zero-based.
+
+| Method and path | Auth | Returns |
+| --- | --- | --- |
+| `GET /api/health` | public | `{"status":"ok"}` |
+| `POST /api/auth/signup`, `POST /api/auth/login` | public | `{token, user}` (password never returned) |
+| `GET /api/matches`, `GET /api/matches/:id` | public | the matches; one match's snapshot |
+| `GET /api/matches/:id/balls?since=<seq>` | public | `{balls}` with `seq > since`, in order, each with its commentary line once written |
+| `GET /ws?matchId=<id>&since=<seq>` | public | replay of missed balls, then live `ball` messages; add `&extras=1` for `hello`, `gap`, `hb`, `commentary`, `chat` |
+| `POST /api/matches/:id/predictions` `{innings, over, bucket}` | fan token | 201; 409 if closed or duplicate |
+| `GET /api/matches/:id/predictions/open`, `GET /api/matches/:id/leaderboard` | public | the open overs; the top 50 |
+| `GET /api/matches/:id/predictions` | token | your picks and total points |
+| `POST /api/matches/:id/chat` `{text}` | fan token | 201; 422 blocked; 429 over 5 per 10 s; 503 moderation unavailable |
+| `GET /api/matches/:id/chat` | public | the last 50 messages |
+| `POST /api/matches/:id/ask` `{question}` | public (token optional) | `{answer, kind, scope, computation, evidence}`; 10 a minute per IP |
+| `POST /api/matches/:id/simulate` `{action}` | admin token | `tick` always; `pause`, `resume`, `reset` only with `SIM_DEV_CONTROLS=true` |
 
 ## Environment variables
 
@@ -130,11 +161,29 @@ The test fails (exit code 1) if any client misses a ball, receives one twice or 
 
 The live-link run will be added once the app is deployed.
 
+## What is missing
+
+Stated plainly, so nobody has to find it out:
+
+- **No live link yet.** Deploy steps are above. The live-link load test and the `TRUST_PROXY` check are still to do.
+- **No retention job.** Old cycles are never deleted, so `balls`, `chat` and `commentary` grow by about 34,000 balls a day. On a small free-tier database, this must be built or watched before 31 January.
+- **AI not tried against a real provider.** No `GEMINI_API_KEY` or `GROQ_API_KEY` was set during development. Without a key, commentary is all template lines, Ask answers only what code can match (the common questions), and **chat sends only preset phrases and emoji**, by design: nothing unchecked is sent. Set a key to turn on free-text chat.
+- **Not built:**
+  - Redis fan-out across two instances (G1);
+  - the innings summary (G2);
+  - the catch-up card;
+  - a `/status` page;
+  - the PWA offline scorecard;
+  - push notifications;
+  - voice Ask;
+  - `prediction_result` socket messages (the panels reload over REST when an over ends).
+- **Checked only by automated tests:** a real phone, a screen reader, and Lighthouse were not run by hand.
+
 ## Layout
 
 ```
-apps/server       Fastify server: REST API, WebSocket hub, simulator, auth; serves apps/web/dist
-apps/web          React web client: score, feed, reconnect (src/lib/feedClient.ts), sign-in
+apps/server       Fastify server: REST API, WebSocket hub, simulator, auth, AI (src/ai); serves apps/web/dist
+apps/web          React web client: score, feed, reconnect (src/lib/feedClient.ts), predict, chat, ask, sign-in
 packages/shared   scoring engine and shared types
 scripts/          load test and reconnect test
 context/          the spec files this project is built against

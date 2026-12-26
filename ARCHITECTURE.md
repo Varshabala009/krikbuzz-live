@@ -1,0 +1,134 @@
+# Architecture
+
+Krikbuzz Live is one Node process (Fastify) with one PostgreSQL database. The same process runs the REST API, the WebSocket hub, the match simulator and the AI workers, and it serves the built React app. This document covers how the parts fit, the rules that keep the feed correct, and what is not built.
+
+## The parts
+
+```
+                ┌──────────────────────────── one Node process ─────────────────────────────┐
+                │                                                                            │
+  Simulator ──► │  DbSink.append()  ──BEGIN… INSERT ball, lock/score over… COMMIT──► Postgres │
+  (seeded       │        │ after commit, listeners (never awaited by the ball path):          │
+   script,      │        ├──► Hub.publish()  ── one JSON string ──► every socket in the room  │
+   one ball     │        ├──► CommentaryWorker.onBall()  (queue; 2 s AI budget or template)   │
+   per tick)    │        │        └── INSERT commentary ── Hub.publishExtra({type:commentary})│
+                │        └──► scoreOverPredictions() (inside the ingest transaction)          │
+                │                                                                            │
+  Browser ────► │  REST  /api/…  (auth, matches, balls?since, predictions, leaderboard,      │
+                │         chat, ask, simulate)                                               │
+          ◄───► │  WS    /ws?matchId=&since=[&extras=1]   replay from Postgres, then live    │
+          ◄──── │  static apps/web/dist (index.html no-cache; hashed assets immutable)       │
+                └────────────────────────────────────────────────────────────────────────────┘
+                            Gemini / Groq (optional, server-side keys only)
+```
+
+| Folder | What lives there |
+| --- | --- |
+| `packages/shared` | The pure scoring engine (`nextState`), batter and bowler figures, prediction buckets, chat presets, API types. Server and web both use it. |
+| `apps/server/src/sim` | `generateScript(seed)`, which is a pure function from a seed to a whole valid match, and the `Simulator`, which plays one entry per tick. |
+| `apps/server/src/services` | `DbSink`/`ingest` (the ball transaction), predictions, matches. |
+| `apps/server/src/ws` | The hub: rooms, replay-then-live, heartbeat, slow-client handling. |
+| `apps/server/src/ai` | The AI adapter, commentary, moderation and Ask. |
+| `apps/server/src/db` | Migrations (forward-only, checksummed, advisory-locked), the pool, and SQL queries. |
+| `apps/web/src` | The React client. `lib/feedClient.ts` holds the whole reconnect protocol, with no React in it. |
+
+## Invariants
+
+1. **Committed before broadcast.** A ball reaches a socket only after its transaction commits. A fan never sees a ball that a restart could lose.
+2. **`seq` is strictly increasing per match**, assigned in the ingest transaction, and never reused, not even by an admin reset. A reset starts a new *cycle* and does not rewind `seq`.
+3. **The engine is pure.** The server stores the state after every ball. Clients never add runs: they display `ball.score` as sent.
+4. **One serialisation per ball.** The hub turns a ball into text once and sends the same string to every socket. A test checks this.
+5. **The `overs` row is the single lock for predictions.** The first ball of an over and a late pick both lock that row, so exactly one of them wins.
+6. **The plain `/ws` sends only `ball` messages**, the contract's shape. `&extras=1`, used by our own app, adds `hello`, `gap`, `hb`, `commentary` and `chat`.
+
+## How a reconnecting fan gets every missed ball
+
+**On the server** (`ws/hub.ts`, `handleConnection`):
+
+1. **Subscribe first.** The socket joins the room in state `replaying`. Any ball committed from now on is *buffered* for it, not sent.
+2. **Read one snapshot.** In a `REPEATABLE READ` transaction the hub reads H, the highest stored `seq`, and every ball with `since < seq <= H`. Each ball comes with its commentary line if one has been written.
+3. **Replay in order.** Each ball is sent and the hub waits for the write before sending the next. With `extras=1`, a `hello {latestSeq, oldestSeq, cycle}` goes first. If `since` is older than the oldest stored ball, a `gap` message says so.
+4. **Drain the buffer.** Buffered balls with `seq > H` are sent, skipping anything already sent, and then the socket goes `live`.
+
+Every ball is either at or below H, and so in the snapshot, or above H, and so in the buffer. The `lastSent` check stops a ball being sent twice or out of order.
+
+**Slow clients:** a socket whose send buffer passes 1 MiB is terminated; the client reconnects with its `since` and catches up from the database. A replay buffer of more than 1000 balls also drops the socket. Two missed pings (15 s apart) terminate a dead socket.
+
+**On the client** (`apps/web/src/lib/feedClient.ts`):
+- It keeps `lastSeq`, the last ball it applied, and reconnects with `since=lastSeq`. The backoff is 1, 2, 4… up to 15 s, with jitter.
+- A ball whose `seq` is not `lastSeq + 1` stops live application ("Catching up"). The client then calls `GET /balls?since=lastSeq`, applies the result in order, drops the buffered duplicates and resumes.
+- A `hello` with `latestSeq < lastSeq` means the database was wiped. The client clears the feed and reloads the snapshot.
+- No message for 10 s marks the score "Stale". The last real score stays on screen, marked; it is never blanked or guessed.
+
+**Tested by:**
+- `test/ws/*`, which covers a ball committed at every replay stage, slow clients and gap messages;
+- `npm run reconnect-test -- --mode reconnect` and `--mode kill`, which hard-kills the server mid-stream. Every client must end with every `seq` exactly once, in order;
+- the 50-client load test (README).
+
+## The simulator
+
+- `generateScript(seed)` builds a whole T20 match from a seeded PRNG. Every entry is checked by replaying it through the same engine, and 200 seeds are tested. The bowling follows the real rules: at most 4 overs per bowler, never two overs in a row. The players are fictional.
+- One script entry is one stored ball. The cycle's seed is saved in `sim_state`, so after a restart the simulator rebuilds the same script and continues with the next entry: no repeat, no skip (tested).
+- At the end of a match a new cycle starts with a new seed. `POST /simulate` (admin) can `tick`; `pause`, `resume` and `reset` work only with `SIM_DEV_CONTROLS=true`.
+- Plays go through a promise queue, so a timer tick and a manual tick can never play the same entry twice.
+
+## Predictions
+
+`POST /predictions {innings, over, bucket}`:
+1. The server works out which overs are open from the latest ball. The open over is the next one; first-over picks open from the second-to-last over of the previous innings.
+2. It creates the `overs` row if needed (conflict-safe), then takes `SELECT … FOR UPDATE` on it.
+3. It checks the row is still `open`, then inserts the pick. A duplicate is caught by a unique key.
+
+The ingest transaction takes the same row lock to set `locked` when the over's first ball is stored. Whichever transaction gets the lock first decides the outcome: the pick is either stored before the lock, or refused with 409. The test sends 12 concurrent picks against the first ball: every 201 is stored and no 409 is.
+
+Scoring happens in the ingest transaction of the over's 6th legal ball: 10 points for the right bucket, 3 for a neighbouring one. `prediction_scores` has a primary key and `ON CONFLICT DO NOTHING`, so an over can never pay twice. An innings or match that ends mid-over voids the open picks.
+
+## AI, and how it is kept from inventing stats
+
+There is one adapter (`ai/adapter.ts`) for every model call. Each provider is tried once, with its own timeout, inside a total budget: Gemini, then Groq. Each kind of call (commentary, Ask, moderation) has an hourly cap, counted atomically in `ai_usage` with `INSERT … ON CONFLICT DO UPDATE … RETURNING`. Any failure returns null, and every caller has a deterministic fallback. Keys live only in the server's environment and travel in request headers, so they never appear in a URL or a log. **With no key set, every feature still works on its fallback.**
+
+**Commentary**
+- The ball is stored and sent first. The worker only sees it afterwards, from a queue, so the feed cannot wait on a model. The test stalls the model for 30 s: balls stay on time, and every line is a labelled template.
+- The model receives only that one ball's fields as JSON, kept apart from the instructions.
+- Its line is accepted only if it passes every check: the JSON shape; no markup; every number appears in the input; every player name belongs to that ball; no wicket or boundary claimed that did not happen. Otherwise the template line is used, stored as `source = template` and shown with a "template" tag.
+- `commentary(match_id, seq)` is a primary key, so there is one final line per ball and a late line is discarded. With more than 3 balls waiting, the waiting ones get the template at once. On startup, balls without a line get the template.
+
+**Ask the match**
+1. Code matches the question to one of the fixed intents: score, batter, top scorer, bowler, best bowler, over, range of overs, last over, wickets, run rate. Predictions and questions about other matches are refused before anything else. A missing or ambiguous name gets one clarifying question.
+2. Only if code cannot match does the model *classify*: it picks one intent and one player from a list it is given. Its choice is schema-checked, and an invented player is refused.
+3. A fixed function computes the answer from the current cycle's stored balls, using the same `batterFigures` and `bowlerFigures` as the engine. **The model never writes SQL and never supplies a number.**
+4. The reply gives the scope ("this loop, cycle N, X stored balls"), how the figure was computed, and the balls it came from. The test checks the top scorer against a separate SQL `sum()`.
+
+Ask is public, with 10 calls a minute per IP for anonymous callers and 30 for signed-in users. Questions are capped at 300 characters and bodies at 2 KB.
+
+**Chat moderation**
+- Checks run in order: the word list first, then the model, then the backup. The word list covers English and Hindi and Tamil in English letters. It maps look-alike characters to letters, collapses stretched letters and joins spaced letters.
+- Each provider gets 3 s and the whole check 5 s.
+- Abuse returns 422 and is never stored or sent. If no verdict is possible, only preset phrases and emoji pass; anything else returns 503, and the page keeps the draft.
+- The limit is 5 per 10 s per user, and every attempt counts. The chat text is never logged.
+
+## Security
+
+- Passwords are hashed with argon2id (OWASP minimum settings). Failed logins are throttled per account, and the auth routes also have a per-IP rate limit.
+- Tokens are HS256 JWTs that last 7 days. Every request looks the user up, so a deleted user is refused at once.
+- Roles are checked on the server. `/simulate` is admin only.
+- The server refuses to start on a bad environment value. The error message names the variable but never prints its value.
+- Error bodies all use one shape. Request bodies are size-limited per route. Rate limits cover auth, predictions, chat and Ask.
+
+## What breaks first at 100,000 fans
+
+Expected order, from what was measured locally (50 clients, p95 36 ms; at a ball every 200 ms, p95 30 ms) and from the design. None of it has been measured at that size.
+
+1. **One process's sockets and send time.** Each ball is one string sent to N sockets on one event loop. At 100,000 sockets each send costs real CPU, and the slowest clients' buffers fill. Fix: more instances behind a load balancer, with a Redis pub/sub fan-out (G1, not built).
+2. **Reconnect storms on the database.** After a network blip, thousands of clients replay at once. Each replay is a `REPEATABLE READ` query and the pool holds 5 connections. Fix: keep the last few hundred balls in memory per room and serve replays from there; spread reconnects further (jitter is already in place); raise the pool on a bigger database.
+3. **Chat volume.** The rate limit is per user, so 100,000 users can still post a lot. Moderation calls hit the hourly cap, and then only presets pass. Fix: sample or shard chat rooms, and batch moderation.
+4. **AI cost.** Commentary is per ball, not per fan, so it does not grow with fans. Ask is per question, and the per-IP limits plus the hourly cap hold that, at the cost of more refusals.
+5. **In-memory rate-limit counters** are per instance. With more instances they need Redis.
+
+## Not built, or not verified
+
+- **Retention.** Old cycles are never deleted, so `balls`, `chat` and `commentary` grow by about 34,000 rows a day at one ball every 2.5 s. This must be built, or watched, before a free-tier database fills up before 31 January.
+- **Deploy.** The app runs locally only. The live-link load test and the `TRUST_PROXY` check are still to do.
+- **AI against a real provider.** No key was set during development. The template, code-only and preset paths are what was exercised.
+- Redis fan-out (G1), the innings summary (G2), the catch-up card, the `/status` page, the PWA offline scorecard, push notifications, voice Ask, and `prediction_result` socket messages (the panels reload over REST at each over end).
+- A real phone, screen-reader runs and Lighthouse were not checked by hand. The tests render the components to HTML and check their text and ARIA attributes only.
