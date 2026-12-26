@@ -1,0 +1,29 @@
+{
+  "name": "krikbuzz-live",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:shared": "npm run build -w @krikbuzz/shared",
+    "test": "npm run build:shared && npm run test --workspaces --if-present",
+    "typecheck": "npm run build:shared && npm run typecheck --workspaces --if-present && tsc --noEmit -p scripts",
+    "build": "npm run build:shared && npm run build -w @krikbuzz/server && tsc -p scripts",
+    "start": "npm run start -w @krikbuzz/server",
+    "start:local": "npm run start:local -w @krikbuzz/server",
+    "migrate": "npm run build && npm run migrate -w @krikbuzz/server",
+    "loadtest": "npm run build && node scripts/dist/loadtest.js",
+    "reconnect-test": "npm run build && node scripts/dist/reconnect-test.js"
+  },
+  "engines": {
+    "node": ">=22.14"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,133 @@
+# Krikbuzz Live
+
+A mobile-first second-screen cricket match centre: live score, ball-by-ball feed, predictions, moderated chat and grounded "Ask the match" answers, built to stay correct on bad networks. The demo match is **simulated**: "Coastal Comets vs Highland Hawks", with fictional players.
+
+> **Status (Sat 26 Dec 2026):** the server is built through U6: scoring engine, migrations, simulator, ball storage, REST reads, WebSocket replay then live, and sign-up, login and admin simulate. There is no web front end yet, and nothing is deployed yet. `context/progress-tracker.md` has the details.
+
+## Requirements
+
+- Node.js 22.14 or newer
+- npm 10 or newer
+- PostgreSQL 15 or newer (developed on 17.5). No extensions are needed.
+
+## Run locally
+
+```sh
+cp .env.example .env      # then fill in DATABASE_URL, JWT_SECRET and the admin pair
+npm ci
+npm run build
+npm run start:local       # reads .env, applies migrations, starts the simulator
+curl http://localhost:3000/api/health   # {"status":"ok"}
+```
+
+`npm start` reads **only** the process environment and never a `.env` file. That is what the host runs. `npm run start:local` is the same server with `.env` loaded first.
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm test` | Runs every workspace's tests (Vitest). The database tests need `TEST_DATABASE_URL` and are reported as skipped without it. |
+| `npm run typecheck` | Strict TypeScript check of the sources, tests and scripts |
+| `npm run build` | Compiles `packages/shared`, then `apps/server`, then `scripts` |
+| `npm start` | Starts the built server from environment variables only |
+| `npm run start:local` | Starts the built server with `.env` loaded |
+| `npm run migrate` | Builds, then applies pending migrations to `DATABASE_URL`. The server also does this at startup. |
+| `npm run loadtest` | 50-client WebSocket load test (see below) |
+| `npm run reconnect-test` | Reconnect and hard-kill recovery test (see below) |
+
+## Environment variables
+
+Set these on the host. The values below are examples, not real secrets. The server checks them all at startup and refuses to start on a bad value. Its error message names the variable but never prints the value.
+
+| Variable | Required | Example | Meaning |
+| --- | --- | --- | --- |
+| `NODE_ENV` | yes, on the host | `production` | With `production`, the server refuses to start without `ADMIN_EMAIL` and `ADMIN_PASSWORD`. |
+| `DATABASE_URL` | yes | `postgres://krikbuzz:PASSWORD@db.example.com:5432/krikbuzz` | PostgreSQL connection URL. Encode `@` in the password as `%40`. Any `sslmode` or `ssl` parameter in it is ignored; `DATABASE_SSL` decides. |
+| `DATABASE_SSL` | yes, for a hosted database | `true` | `true`: TLS, with the server certificate checked. `false` (default): no TLS, for a local database. |
+| `DB_POOL_MAX` | no | `5` | Database connections the server keeps open, 1 to 100 (default 5). Keep it under the free tier's connection limit. |
+| `JWT_SECRET` | yes | *(64 random hex characters)* | Signs login tokens. At least 32 characters. Generate it with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
+| `ADMIN_EMAIL` | yes, in production | `admin@example.com` | The admin account, seeded at every start. Set it together with `ADMIN_PASSWORD`. |
+| `ADMIN_PASSWORD` | yes, in production | *(at least 12 characters)* | The admin password. A changed value is applied on the next start. |
+| `ADMIN_NAME` | no | `Admin` | The admin's display name (default `Admin`). |
+| `PORT` | no | `10000` | Port to listen on (default 3000). Most hosts set this themselves: don't override theirs. |
+| `HOST` | no | `0.0.0.0` | Interface to listen on (default `0.0.0.0`, which the host's proxy needs). |
+| `TRUST_PROXY` | yes, on the host | `1` | `false` (default) or the number of proxies in front of the server. It decides the client IP for rate limits. Check it on the live link (deploy step 6). |
+| `SIM_ENABLED` | no | `true` | Run the demo simulator inside the server (default `true`). |
+| `SIM_INTERVAL_MS` | no | `2500` | Gap between simulated balls, 500 to 2800 ms (default 2500). |
+| `SIM_DEV_CONTROLS` | no | `false` | `true` allows pause, resume and reset through `POST /simulate`. Keep `false` (default) in production; `tick` always works. |
+| `MIGRATE_ON_START` | no | `true` | Apply pending migrations at startup (default `true`). The server refuses to start if a migration fails. |
+
+Used only locally, never on the host: `TEST_DATABASE_URL`, the database for `npm test` and `--spawn`. Each run creates and drops its own schema there.
+
+## Deploy
+
+The host is not chosen yet. It must support WebSockets, must not sleep when idle, and must stay up until 31 January. Any Node host that builds from the repository works the same way:
+
+1. **Database.** Create a PostgreSQL database with the provider. Copy its connection URL into `DATABASE_URL`. Set `DATABASE_SSL=true`.
+2. **Service.** Create a Node web service from the repository root, on Node 22.14 or newer.
+   - Build command: `npm ci --include=dev && npm run build`. TypeScript is a dev dependency. Some hosts set `NODE_ENV=production` during the build, and plain `npm ci` would then skip TypeScript.
+   - Start command: `npm start`
+   - Health check path: `/api/health`
+3. **Environment.** Set the variables in the table above. You need at least `NODE_ENV`, `DATABASE_URL`, `DATABASE_SSL`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` and `TRUST_PROXY`. Don't upload a `.env` file.
+4. **First start.** The server applies the migrations under an advisory lock, seeds the admin account and the demo match, and starts the simulator. Nothing needs to be run by hand.
+5. **Check the link.**
+   - `curl https://<host>/api/health` should return `{"status":"ok"}`.
+   - `curl https://<host>/api/matches` should list `demo`, with `latestSeq` rising every few seconds.
+6. **Check `TRUST_PROXY`.** Find out how many proxies the host puts in front of the app, and set `TRUST_PROXY` to that number. Then confirm from two networks (for example Wi-Fi and mobile data) that the rate-limit buckets differ. With too low a number everyone shares one bucket; with too high a number anyone can fake their IP.
+7. **Measure.** Run the load test and the reconnect test against the live link, from your own machine:
+
+   ```sh
+   npm run loadtest -- --url https://<host>
+   npm run reconnect-test -- --mode reconnect --url https://<host>
+   ```
+
+   Then add the live-link results to the table below.
+
+Known risks on a new host:
+- `argon2` installs from a prebuilt binary. If it fails on the host's Linux, switch to the agreed fallback, `bcryptjs`.
+- `DATABASE_SSL=true` checks the certificate against the public certificate authorities. It has not been tried against a hosted database yet. A provider that signs with its own CA will fail with a certificate error.
+
+## Realtime measurements
+
+Two scripts check the WebSocket feed. Both build the project first.
+
+```
+npm run loadtest -- --spawn                       # 50 clients, 60 s, a ball every 2.5 s
+npm run loadtest -- --url https://<host>          # against a running server, such as the live link
+npm run reconnect-test -- --mode reconnect --spawn
+npm run reconnect-test -- --mode kill             # hard-kills and restarts its own server
+```
+
+`--url` takes `http://`, `https://`, `ws://` or `wss://`. The scripts call the REST API over `http(s)` and open the WebSocket over `ws(s)` on the same host. Any path on the end, such as `/ws`, is ignored.
+
+`--spawn` starts the built server as a child process on a temporary schema in `TEST_DATABASE_URL`, then drops that schema afterwards.
+
+### How to read the load test
+
+- **Latency** is the time a client received a ball minus the ball's `committedAt`.
+  - `committedAt` is `balls.created_at`. That is the time the ball's transaction started, a few milliseconds before the commit, so the measured latency is slightly high, never low.
+  - `committedAt` comes from the database server's clock, and the receive time from the client machine's clock. Against a remote server the two clocks differ, so the latency figure can be off in either direction.
+- **Spread** is the time between the first and the last client receiving the same ball, measured on the client machine alone. It does not depend on any clock difference. **Against a remote server, the spread is the number to trust.**
+
+The test fails (exit code 1) if any client misses a ball, receives one twice or out of order, or if p95 latency is over 1000 ms.
+
+### Results (local, Fri 25 Dec 2026; server, database and clients on one Windows laptop)
+
+| Run | Balls | Deliveries | Missing / duplicate / out of order | Latency p50 / p95 / p99 / max | Spread p50 / p95 / max |
+|---|---|---|---|---|---|
+| 50 clients, 60 s, a ball every 2.5 s | 23 | 1,150 | 0 / 0 / 0 | 22 / 36 / 47 / 48 ms | 5 / 8 / 10 ms |
+| 50 clients, 60 s, a ball every 200 ms (stress) | 290 | 14,450 | 0 / 0 / 0 | 21 / 30 / 37 / 58 ms | 2 / 3 / 13 ms |
+
+The live-link run will be added once the app is deployed.
+
+## Layout
+
+```
+apps/server       Fastify server: REST API, WebSocket hub, simulator, auth
+packages/shared   scoring engine and shared types
+scripts/          load test and reconnect test
+context/          the spec files this project is built against
+docs/             scoring rules, AI_USAGE.md
+```
+
+Over numbering: `over` and `ballInOver` are zero-based everywhere, the API included.

@@ -1,0 +1,68 @@
+import rateLimit from "@fastify/rate-limit";
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
+import { authRoutes } from "./api/auth.js";
+import { registerErrorHandlers } from "./api/errors.js";
+import { healthRoutes } from "./api/health.js";
+import { matchRoutes } from "./api/matches.js";
+import { DEFAULT_LIMITS } from "./api/rateLimits.js";
+import type { Limits } from "./api/rateLimits.js";
+import { simulateRoutes } from "./api/simulate.js";
+import type { Pool } from "./db/pool.js";
+import type { SimulatorFor } from "./services/simulate.js";
+
+export interface AppOptions {
+  /** true for the default logger; tests may pass { stream } to read the log lines */
+  logger?: FastifyServerOptions["logger"];
+  /** routes that need the database are registered only when a pool is given */
+  pool?: Pool;
+  /** auth and simulate routes are registered only when a pool and a JWT secret are given */
+  auth?: { secret: string; limits?: Partial<Limits>; now?: () => Date };
+  simulatorFor?: SimulatorFor;
+  /** TRUST_PROXY: false, or the number of proxy hops in front of the server */
+  trustProxy?: false | number;
+}
+
+// Building the app is separate from listening so tests can use inject() without a port.
+export async function buildApp(options: AppOptions = {}): Promise<FastifyInstance> {
+  const app = Fastify({ logger: options.logger ?? false, trustProxy: trustProxyOption(options.trustProxy ?? false) });
+  registerErrorHandlers(app);
+  acceptEmptyJsonBody(app);
+  app.decorateRequest("authUser", null);
+  // global: false, so only routes that ask for a limit get one (health and the feed never do)
+  await app.register(rateLimit, { global: false });
+  // health never touches the database, so it answers even when the database is down
+  await app.register(healthRoutes);
+  const { pool, auth } = options;
+  if (pool) await app.register(matchRoutes, { pool });
+  if (pool && auth) {
+    const limits = { ...DEFAULT_LIMITS, ...auth.limits };
+    const now = auth.now ? { now: auth.now } : {};
+    await app.register(authRoutes, { pool, secret: auth.secret, limits, ...now });
+    await app.register(simulateRoutes, { pool, secret: auth.secret, limits, simulatorFor: options.simulatorFor ?? (() => null), ...now });
+  }
+  return app;
+}
+
+/**
+ * n hops means: trust the n proxies nearest the server, so request.ip is the address the
+ * outermost trusted proxy saw (proxy-addr's meaning of a number, written out because
+ * Fastify's types accept only the function form).
+ */
+function trustProxyOption(hops: false | number): false | ((address: string, hop: number) => boolean) {
+  return hops === false ? false : (_address, hop) => hop < hops;
+}
+
+/**
+ * A POST with Content-Type: application/json and no body means "no body" (so a bare
+ * POST /simulate is a tick) instead of Fastify's 400. Everything else goes to Fastify's own
+ * JSON parser, which keeps its prototype-poisoning protection.
+ */
+function acceptEmptyJsonBody(app: FastifyInstance): void {
+  const parseJson = app.getDefaultJsonParser("error", "error");
+  app.removeContentTypeParser("application/json");
+  app.addContentTypeParser("application/json", { parseAs: "string" }, (request, body, done) => {
+    const text = typeof body === "string" ? body : body.toString("utf8");
+    if (text === "") done(null, undefined);
+    else parseJson(request, text, done);
+  });
+}

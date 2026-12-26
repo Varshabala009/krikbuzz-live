@@ -1,0 +1,362 @@
+# AI Usage Log
+
+One entry per unit: what the AI generated, what the author reviewed or changed by hand, which tests prove it, and anything the AI got wrong. A test is listed as passing only if it was run.
+
+## U1: scoring engine (Fri 25 Dec 2026)
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**How the work was split**
+1. The AI proposed the `Delivery` and `MatchState` types and a fixture table, and listed 18 rules it would otherwise have had to assume (penalty runs, byes off a no-ball, free-hit carry-over, dismissals allowed per delivery type, strike after a run-out, result margins, run ranges, and more).
+2. The author answered every question. Rules the author decided rather than accepted as proposed:
+   - the free-hit formula (`isNoBall OR (freeHitNow AND isWide)`);
+   - the dismissal matrix per delivery type, and 0 runs on non-run-out dismissals;
+   - run-out placement: rotate for completed runs, then the new batter takes the dismissed player's slot;
+   - `ballFacts` is called inside `nextState`, so legal, total and bowler runs are defined once;
+   - per-player figures are kept out of the engine as separate pure functions;
+   - bowler rules belong in `generateScript` (U3), not the engine;
+   - penalty runs are not modelled in v1.
+3. The AI wrote the fixture tests first from the approved table, ran them, and saw them fail (the engine module did not exist yet). It then wrote the engine.
+
+**What the AI generated:** everything under `packages/shared/` (types, `ballFacts`, wicket checks, `nextState`, `createMatch`, `startInnings`, display helpers, figure functions, tests and fixtures), the root `package.json` workspace, `.gitignore`, and `docs/scoring-rules.md`.
+
+**What the AI got wrong, and how it was caught**
+- **A test miscounted an over.** The "full over" test listed only 5 legal deliveries but expected the over to end. The engine correctly reported 5 legal balls and the test failed. The test was fixed by adding a sixth legal ball. The engine was not changed.
+- **An exact float comparison.** The required-run-rate test compared `4 / 20 × 6` exactly with `1.2`, but in floating point it is `1.2000000000000002`. It was changed to `toBeCloseTo`.
+- **A type error tests could not catch.** The no-ball branch passed the whole delivery to the exhaustiveness helper, but TypeScript narrows only `runsAs` there. Vitest passed (it strips types), and `npm run typecheck` caught it. This is why type check and build run alongside tests before every commit.
+- **A contradictory test.** One `requiredRunRate` test was titled "is null" but asserted an object. It was found while writing the test and replaced with two correct tests before the first run.
+- **A vulnerable dependency version.** The first install picked vitest 3, which `npm audit` flagged with critical advisories. It was upgraded to vitest 5.1.2, which audits clean.
+
+**Tests that prove it (run Fri 25 Dec 2026)**
+- `npm test`: 111 passed in 4 files (`nextState.test.ts`, `innings.test.ts`, `display.test.ts`, `figures.test.ts`).
+- `npm run typecheck`: exit 0. `npm run build`: exit 0.
+
+**For the author to review by hand before committing**
+- Every row of `test/fixtures/scoring.fixtures.ts` against `docs/scoring-rules.md`. Once approved, the fixtures are protected.
+- `nextState.ts`: the order of strike rotation, then new-batter placement, then the over-end swap.
+
+**Proposed commit message**
+
+```
+feat(engine): pure scoring engine with fixture tests
+
+- nextState(state, delivery): legal-ball overs, wides, no-balls with
+  bat runs, byes or leg-byes, free hits, dismissal rules, run-out
+  placement, over end, innings and match end with result margins
+- ballFacts(delivery) as the single definition of legal, total and
+  bowler runs
+- createMatch, startInnings, runRate, requiredRunRate, display helpers
+- batterFigures and bowlerFigures for Ask and the UI
+- docs/scoring-rules.md maps every rule to its fixtures
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+```
+
+## U3: script generator and simulator (Fri 25 Dec 2026)
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**How the work was split**
+1. The AI proposed a plan: files, signatures, the generation algorithm, the simulator's queue and timer, and one test per requirement. It listed 8 questions.
+2. The author answered all of them. The author also changed the plan:
+   - **A.** The gap is measured from the start of the previous play, not from the end of its append, and the `SIM_INTERVAL_MS` maximum went from 3000 to 2800. Tested with a 300 ms sink.
+   - **B.** Seeds stay within the Postgres `INTEGER` range (0 to 2147483647). Tested.
+   - **C.** `randomSeed` is injected into the simulator, for repeatable tests and for reusing known seeds in U9.
+   - **D.** `reset()` plays index 0 of the next cycle in the same queue job. Otherwise the next play re-reads the old cycle from the sink and the reset is lost. The AI's plan had missed this.
+   - **E.** `stop()` clears the timer and waits for the play in progress.
+3. The AI then wrote the code and the tests.
+
+**What the AI generated:** everything under `apps/server/` (package setup, `src/sim/*`, `test/sim/*`) and the root workspace script changes.
+
+**What the AI got wrong, and how it was caught**
+- **Fake clock not pinned.** Three timing tests expected append times 2500, 5000, ..., but the fake clock starts at the real current time. The gaps were already correct (2500 ms); the absolute values were not. Fixed in the test setup with `vi.setSystemTime(0)`. No simulator code changed.
+- **The reset race (author's change D).** The original plan's `reset()` would only have changed the next seed. A following play reads `currentCycle()` from the sink, which still reports the old cycle, so the reset would have been lost. The author caught this in review, before any code was written.
+- **A first install that silently did nothing.** `npm install zod -w @krikbuzz/server` ran before npm saw the new workspace and printed only a warning. Caught with `npm ls zod`, then re-run.
+
+**Tests that prove it (run Fri 25 Dec 2026)**
+- `npm test`: shared 111 passed (4 files); server 44 passed (3 files: `script.test.ts`, `simulator.test.ts`, `prngConfig.test.ts`).
+- `npm run typecheck`: exit 0. `npm run build`: exit 0.
+- Measured on seeds 1 to 200: scripts of 169 to 268 deliveries (median 251). Innings 2 ended by target reached 95 times, all out 6 times, overs used 99 times.
+
+**For the author to review by hand**
+- `bowlers.ts`: the "most overs left" rule and why it can never get stuck.
+- `simulator.ts`: `onTimer` schedules the next play before running this one (change A); `reset()` runs inside the queue (change D).
+- `outcomes.ts`: the weights, which you approved.
+
+## U2: SQL migrations and runner (Fri 25 Dec 2026)
+
+**Update, same day:** the author created `.env`. `npx vitest run test/db` then ran 2 files and 32 tests: 32 passed, 0 skipped (6 checksum, 26 migrations). The skipped tests listed below have now all run. `npm run migrate` is still unverified, because the `DATABASE_URL` line in `.env` has its key typed twice; the author is fixing it.
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**How the work was split**
+1. The AI proposed every `CREATE TABLE` statement and each constraint with its reason. It checked the PostgreSQL 17 and 19 keyword lists to confirm that `over`, `cycle`, `hour` and the other column names are unreserved.
+2. The author approved the plan. The author also made these decisions:
+   - keep `chat.cycle`, with retention by cycle and no default value;
+   - add `balls.delivery`, `balls.script_index` with its unique key, and `schema_migrations.checksum`;
+   - compute the checksum after normalising CRLF to LF, with a test;
+   - limits: email 254, names 80, chat 280, commentary 300;
+   - no Postgres extensions;
+   - `"engines": {"node": ">=22.14"}`.
+3. The AI then wrote the migrations, the runner and the tests.
+
+**What the AI generated:** `apps/server/src/db/migrations/0001` to `0006`, `migrate.ts`, `migrate-cli.ts`, `test/db/testDb.ts`, `test/db/checksum.test.ts`, `test/db/migrations.test.ts`, the `migrate` scripts, and the new `.env.example` entries.
+
+**What the AI got wrong, and how it was caught**
+- **The "no extensions" test failed on a comment.** It matched the word "citext" in a comment the AI had written in `0001` ("no citext, no pgcrypto"). The test now strips `--` comments before checking.
+- **Leftover code in a test.** The first draft of the "legal flag" test had unused lines left over from an earlier idea. They were removed before the first run.
+
+**Tests (run Fri 25 Dec 2026)**
+- `npm test`: shared 111 passed; server 59 passed, **26 skipped**. The skipped ones are all of `test/db/migrations.test.ts`: they need `TEST_DATABASE_URL`, and there is no `.env` in `Project2` and the variable is not set in the shell. **They have not run.** That covers applying to an empty schema, running twice, the CRLF re-run, the changed or missing file cases, and every constraint test (duplicate `(match_id, seq)`, duplicate script entry, duplicate prediction, bucket `7-9`, role `owner`, duplicate score row, and the rest).
+- `test/db/checksum.test.ts` (6 tests, no database) ran and passed: CRLF and LF give the same checksum, for a sample and for every real migration file.
+- `npm run typecheck`: exit 0. `npm run build`: exit 0.
+- `npm run migrate` without `DATABASE_URL`: exits 1 with "Invalid environment: DATABASE_URL" and does not print any secret.
+
+**For the author to review by hand**
+- The `overs` status checks (`open` means no balls; `scored` means 6 legal balls; `void` means fewer than 6). U7 must keep to them.
+- `ai_usage.hour` is a UTC `timestamp`, and the counter must be written with `date_trunc('hour', now() AT TIME ZONE 'UTC')`.
+
+## U4: ball ingest, DbSink, serializeBall, REST reads, startup (Fri 25 Dec 2026)
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**How the work was split**
+1. The AI proposed the plan: the order of the ingest transaction, the `DbSink`, the ball shape, the routes, startup, and the tests.
+2. The author decided the following:
+   - `GET /api/matches` returns `{"matches":[...]}`, kept in one function until the organisers answer.
+   - The compact score object (runs, wickets, legalBalls, overs string, and the rest) is kept, with `totalRuns`, the extras detail and `wicket.newBatter`.
+   - A missing `since` means 0.
+   - `oldestSeq` appears only when `oldestSeq > since + 1`.
+   - Migrations run on startup under the advisory lock, and the server refuses to start if they fail, with a flag to turn this off.
+   - A new cycle's first ball voids the earlier cycles' `open` or `locked` rows, and never the new cycle's rows.
+   - The env test is updated, and health stays independent of the database.
+3. The AI wrote the code and the tests. The U3 `Simulator` was not changed.
+
+**What the AI generated:**
+- `apps/server/src/db/{pool,tx}.ts`, `src/db/queries/{balls,overs,simState,matches}.ts`
+- `src/services/{ingest,dbSink,matches}.ts`
+- `src/api/{overBase,serializeBall,errors,matches}.ts`
+- `src/start.ts`, and changes to `env.ts`, `app.ts` and `server.ts`
+- Tests: `test/api/serializeBall.test.ts`, `test/api/matches.test.ts`, `test/ingest/ingest.test.ts`, `test/start.test.ts`, the new env and health tests in `test/health.test.ts`, and the pool helpers in `test/db/testDb.ts`
+- The new `.env.example` lines (`SIM_ENABLED`, `MIGRATE_ON_START`)
+- The `start` script now reads the root `.env` with `--env-file-if-exists`, as `migrate` already did.
+
+**What changed in earlier code**
+- The U2 test helper that built ball rows now calls the server's `ballColumns`. The mapping exists once, so the constraint tests and ingest cannot drift apart.
+- The U0a env test expected exactly `{PORT, HOST}`. It now requires `DATABASE_URL` and checks the two new flags, as the author agreed.
+
+**What the AI got wrong, and how it was caught**
+- The first full run passed, but `npm start` would still have failed: the start script did not read `.env`, while the server now needs `DATABASE_URL`. This was caught by reading the scripts during the write-up, and fixed. A bad `DATABASE_URL` was then checked by hand: the server printed "refusing to start: Invalid environment variables: DATABASE_URL" (no value printed) and exited 1.
+
+**Tests (run Fri 25 Dec 2026, with `TEST_DATABASE_URL` from `.env`)**
+- `npm test`: shared 111 passed (4 files). Server 127 passed, 0 skipped, 0 failed (11 files):
+  - health and env: 8
+  - start: 5
+  - api/matches: 19
+  - api/serializeBall: 3
+  - db/checksum: 6
+  - db/migrations: 26
+  - ingest: 11
+  - sim: 49
+
+  Every database test ran.
+- `npm run typecheck`: exit 0. `npm run build`: exit 0.
+- `npm run migrate` and `npm start` against the real `DATABASE_URL`: not run, because the key is typed twice on that line in `.env`.
+
+**For the author to review by hand**
+- The order of steps in `ingestBall` (`apps/server/src/services/ingest.ts`) against design-spec §6.
+- The `startServer` timing tests use real time with `SIM_INTERVAL_MS=500` (they wait about 1.3 s). They could be flaky on a very slow machine.
+
+## U5: WebSocket hub, replay then live, load and reconnect scripts (Fri 25 Dec 2026)
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**How the work was split**
+1. The AI proposed the plan: files, signatures, the replay steps and the tests.
+2. The author decided:
+   - `ws` and `@types/ws`;
+   - the scripts are compiled with `tsc` into `scripts/dist` and run with plain node, with no runner dependency and no experimental flag;
+   - `--spawn` uses a temporary schema in `TEST_DATABASE_URL`;
+   - `committedAt` = `balls.created_at`, documented in the README;
+   - inbound messages are **ignored**, and only a flood of more than 20 a second is closed (the AI had proposed closing on any message);
+   - replay waits for each send, the 1 MB limit applies to live sends only, and the replay buffer is capped at 1,000;
+   - a socket is terminated only after **two** missed pongs (the AI had proposed one);
+   - the full test list was asked for before work started.
+3. The AI wrote the hub, the scripts and the tests, and ran the scripts.
+
+**What the AI generated:**
+- `apps/server/src/ws/{hub,store,query,attach}.ts`, `src/api/params.ts`, `src/stress-server.ts`
+- `committedAt` in `serializeBall.ts`, and the hub wiring in `start.ts`
+- Tests: `test/ws/{clients.ts,hub.test.ts,protocol.test.ts}`
+- Scripts: `scripts/{tsconfig.json,loadtest.ts,reconnect-test.ts,lib/common.ts,lib/spawnServer.ts}`
+- The root build, typecheck, `loadtest` and `reconnect-test` scripts
+- `README.md` (only the realtime measurement section)
+
+**Conflict found and how it was handled:** the requested 200 ms stress run is below the `SIM_INTERVAL_MS` minimum of 500 from U3. The production limit was not changed. A script-only entry, `src/stress-server.ts`, runs the same server with its own simulator at the given interval, and `--spawn --interval <500` uses it.
+
+**What the AI got wrong, and how it was caught**
+- **The stalled-client test dropped both clients.** The first version published 10 MB in one synchronous loop. The event loop never ran, so even the reading client's data stayed queued in the process, and the hub correctly dropped it too. The test now gives the event loop one turn between balls, as real balls (seconds apart) do. The hub code did not change.
+- **The gap test failed on `hb` messages.** With `hb` every 50 ms in the tests, the extras client also received `hb` messages. The order check now ignores `hb`.
+- **Kill mode hung after the restart.** A logged experiment showed that, while the server is down, Node's built-in WebSocket client fires `error` for the failed connection but never fires `close`, and `readyState` stays at 0. The reconnect loop waited only for `close`. It now treats either event as the end of the connection. The server side was fine: a separate check showed balls continuing after the restart.
+- **Leftovers in the scripts.** These were caught on reading them back and removed before the runs:
+  - an unused `closedEarly` field and a no-op line in the load test;
+  - a dead variable in kill mode;
+  - a shutdown that killed the server just to close the client.
+- **A type mistake.** `Omit<Ball, 'type'>` on a type with an index signature lost the `seq` field. Fixed with a `StoredBall` type.
+
+**Checked by breaking the code on purpose:** the duplicate skip in `hub.ts` was disabled. The stage-1 replay race test then failed with a duplicate ball, and the code was restored. Stage 2 cannot produce a duplicate (its ball is only in the buffer), so it still passed, as expected.
+
+**Tests (run Fri 25 Dec 2026, with `TEST_DATABASE_URL` from `.env`)**
+- `npm test`: shared 111 passed (4 files). Server 153 passed, 0 skipped, 0 failed (13 files):
+  - `ws/hub`: 5
+  - `ws/protocol`: 21
+  - all earlier files unchanged in count
+
+  Every database test ran.
+- `npm run typecheck`: exit 0, scripts included. `npm run build`: exit 0, scripts included.
+- Scripts (real output in the session; summary in `README.md`):
+  - `loadtest --spawn` with the defaults: PASS. 23 balls, 1,150 deliveries, 0 missing, duplicate or out of order. Latency p50 22, p95 36, p99 47, max 48 ms; spread p95 8 ms.
+  - Stress, 200 ms for 60 s with 50 clients: PASS. 290 balls, 14,450 deliveries, 0 / 0 / 0. p95 30 ms; spread p95 3 ms.
+  - `reconnect-test --mode reconnect --spawn`: PASS (seq 1..10).
+  - `reconnect-test --mode kill`: PASS (killed after seq 5, 4 reconnects, seq 1..11).
+  - Every run was local: the server, the database and the clients were on one machine. 0 temporary schemas were left afterwards.
+
+**For the author to review by hand**
+- The replay steps in `Hub.handleConnection` (`apps/server/src/ws/hub.ts`) against design-spec §5.
+- The ping and missed-pong timing in `pingAll`.
+- Two hub tests depend on timing (the missed-pong window and the 1 s delivery bound). They could be flaky on a very slow machine.
+
+## Local database setup: `npm run migrate` and `npm start` (Fri 25 Dec 2026)
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**Problem:** `npm run migrate` exited 1 with "Invalid environment: DATABASE_URL".
+
+**What the AI found**
+1. **A duplicated key in `.env`.** Line 1 read `DATABASE_URL=DATABASE_URL=postgres://...`, so the value began with `DATABASE_URL=` and failed the `postgres://` check. The author's earlier attempts (plain password, URL-encoding the `@`, writing the file with `printf`) changed only the password part, which is why none of them helped.
+2. **An unencoded `@` in the password.** The AI encoded it as `%40` on both URL lines.
+3. **A leftover schema in `krikbuzz`.** Once the URL was fixed, the runner failed with `column "filename" does not exist`. The `krikbuzz` database still had a `schema_migrations(version, applied_at)` table from an older runner (row `001_initial`, 23 Dec). `CREATE TABLE IF NOT EXISTS` kept that old table, and reading `filename` from it failed. The runner's code was correct.
+
+**What the author decided:** to drop and recreate the `public` schema of `krikbuzz` only, after checking the target (localhost:5432, database `krikbuzz`, user `postgres`; the server reported `::1`, port 5432, version 17.5). The old schema held 97 simulator rows and no users. The reset script refused to run unless the URL and `current_database()` were both `krikbuzz` on localhost. It restored the Postgres 17 defaults: owner `pg_database_owner`, `USAGE` to `PUBLIC`, and the standard comment. `krikbuzz_test` was not touched.
+
+**What the AI changed:**
+- `.env`: two lines, as above. No code changed.
+- The diagnostic and check scripts were kept outside the repository.
+
+**Checks run**
+- `npm run migrate` run 1 applied 6 (0001 to 0006). Run 2 applied 0, already applied 6.
+- `select id, title from matches` returned `demo`, "Coastal Comets vs Highland Hawks". `select count(*) from balls` returned 0.
+- `npm test`, first run: shared 111 passed. Server 149 passed and 4 failed, all at vitest's 5 s timeout (`sim/script` ×2, `ingest` ×1, `start` ×1). An immediate rerun of the server suite passed 153/153 in 28 s. The tests are timing-sensitive under load; the code was not changed.
+- `npm run build`: exit 0.
+- `npm start` ran for about 12 s with SIM_INTERVAL_MS 2500:
+  - `GET /api/health` returned `{"status":"ok"}`.
+  - `GET /api/matches` returned the demo match (`latestSeq` 2, `cycle` 1).
+  - `GET /api/matches/demo/balls?since=0` returned the balls in order, from seq 1.
+  - A live-only WebSocket client on `/ws?matchId=demo` received `ball` seq 3 after 1,045 ms.
+  - The server was then stopped, and port 3000 was free again.
+
+**What the AI got wrong:** in the first check of `.env`, the AI printed the file's first 48 bytes with `od`, which showed the first two characters of the database password in the local session output. It had meant to show only the key names. Every later command masked the password. The author may want to change the local Postgres password.
+
+## U6 (server step): auth, roles, admin seed, POST /simulate (Fri 25 Dec 2026)
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**How the work was split**
+1. The AI proposed a plan: files, signatures and tests, plus 5 questions.
+2. The author answered the questions and changed the plan. Decisions the author made rather than accepted as proposed:
+   - **Admin seed:** the AI proposed promoting a fan who already owns `ADMIN_EMAIL`. The author refused, because the fan's old tokens would become admin tokens. The server now refuses to start instead.
+   - **Admin seed:** the password is re-hashed only when it changed, and seeding runs before the server listens.
+   - **Admin seed:** the admin pair is required when `NODE_ENV=production` and optional with a warning elsewhere.
+   - **Login limit:** it counts **failed** logins only. The author asked for a test that 50 correct logins in a minute all succeed.
+   - **`TRUST_PROXY`:** no assumption that `1` is right for the host; a deploy checklist line instead.
+   - **Signup status:** 201, kept in one constant and listed as an open question.
+3. The AI wrote the code and the tests and ran them, then ran a curl check against the built server.
+
+**What the AI generated**
+- **Server code:**
+  - `apps/server/src/auth/{fields,password,tokens,guard,failedLogins}.ts`
+  - `src/db/queries/users.ts`
+  - `src/services/{auth,simulate}.ts`
+  - `src/api/{auth,simulate,rateLimits}.ts`
+- **Changes:**
+  - `env.ts`, `app.ts` (rate-limit plugin, `trustProxy`, empty JSON body as no body), `start.ts` (admin seed, simulator lookup at request time), `errors.ts` (429 code).
+  - `scripts/lib/spawnServer.ts` (random `JWT_SECRET` for the child server).
+  - `.env.example`.
+- **Tests:** `test/auth/` with `helpers.ts`, `secrets.ts` and 9 test files (72 tests). `start.test.ts`, `ws/protocol.test.ts` and `health.test.ts` were updated for the required `JWT_SECRET`.
+
+**What the AI got wrong, and how it was caught**
+- **Two rate limits on one route: one was silently switched off.** The first version of `/simulate` had a per-IP limit and a per-admin limit. The per-admin test sent 4 ticks with a limit of 3 and got four 200s. Reading `@fastify/rate-limit`'s source showed a per-request "already ran" flag (`req[rateLimitRan]`): only the first limiter on a request ever counts. The per-IP limit was removed, so each route now has exactly one limiter. This is recorded in `rateLimits.ts` and the tracker.
+- **Its own tests slowed the whole run.** The first auth tests created a fresh migrated schema for every test (about 60). Migrating takes an advisory lock that covers the whole database, so all of those queued with every other database test, about 250 ms each. That made 12 older tests time out. The AI timed one fresh schema at about 250 ms alone, then switched each auth file to one schema, emptied between tests. Two older timing tests in `start.test.ts` still fail in the full run; this is left to the author (tracker, Open Questions).
+- **A wrong order in a comment.** The simulate route's comment listed 404 before 400, but the code checks the body first. Caught on reading the code back; the comment was fixed.
+- **Small test-code slips caught on reading back:** a nonsensical `&&` inside an `expect`, and a script that skipped adding an import because its own check matched the text it had just inserted.
+
+**Tests (run Fri 25 Dec 2026)**
+- `npm test`:
+  - shared: 111 passed (4 files);
+  - server: 223 passed and 2 failed out of 225 (22 files). The 72 new auth tests all passed. The 2 failures are `start.test.ts` timing tests at vitest's 5 s timeout, consistent over two full runs. Run alone, that file passes 5/5 (2.0 s and 3.0 s for the two).
+- `npm run typecheck`: exit 0. `npm run build`: exit 0.
+- **curl check:** the built server on port 3100, a temporary schema in `krikbuzz_test` (dropped afterwards), and generated throwaway secrets. Results:
+  - signup 201, with `role: "admin"` in the body ignored;
+  - duplicate in different case 409;
+  - login 200;
+  - wrong password and unknown email both 401 with the same body;
+  - `/me` 200;
+  - simulate: no token 401, fan 403, unknown match 404, admin tick 200 (`latestSeq` 1 to 2), pause 409;
+  - unknown `/api` path 404 JSON;
+  - the server log held 0 occurrences of the secret, the passwords or either token.
+
+**For the author to review by hand**
+- `seedAdmin` in `apps/server/src/services/auth.ts`: the refuse-to-promote rule and the re-hash check.
+- `trustProxyOption` in `app.ts`: n hops means trust the n proxies nearest the server.
+- The check order in `api/simulate.ts`.
+
+## Test timeouts and deploy prep (Sat 26 Dec 2026)
+
+**What the author asked for**
+1. A 15 s timeout for the slow startup tests in `start.test.ts`, and for any other test that waits on real time. The full suite must pass.
+2. Make the app ready for a free host with no `.env` file:
+   - `PORT` and `HOST` (default `0.0.0.0`);
+   - `DATABASE_SSL` (true or false) and `DB_POOL_MAX` (default 5);
+   - `npm ci` then `npm run build` works from a clean checkout;
+   - `npm start` uses only environment variables;
+   - `loadtest` and `reconnect-test` take `https://` and `wss://` with `--url`.
+3. Merge the README stub with the measurement section, add deploy steps, and list every host environment variable with example values and no secrets.
+
+**What the AI generated**
+- **Tests:**
+  - `apps/server/test/timeouts.ts` with `REAL_TIME_TEST_TIMEOUT_MS` (15 s) and `CPU_HEAVY_TEST_TIMEOUT_MS` (30 s), applied at describe level in `start.test.ts`, `ws/hub.test.ts`, `ws/protocol.test.ts` and `sim/script.test.ts`, and to the 300-ball test in `ingest/ingest.test.ts`.
+  - New `test/deployEnv.test.ts` (5 tests). `health.test.ts` defaults updated.
+- **Server:**
+  - `env.ts`: `DatabaseEnv` (`DATABASE_URL`, `DATABASE_SSL`, `DB_POOL_MAX`), and empty `PORT` and `HOST` treated as unset.
+  - `db/pool.ts`: `pgConfig` and `withoutSslParams`.
+  - `start.ts` passes `ssl` and `max` to the pool. `db/migrate-cli.ts` uses `DatabaseEnv` and `pgConfig`.
+  - `apps/server/package.json`: `start` is env-only; new `start:local` loads `.env`. The root `package.json` adds `start:local`.
+- **Scripts:** `baseUrlArg` in `scripts/lib/common.ts`, used by `loadtest.ts` and `reconnect-test.ts`.
+- **Docs:** `README.md` (merged with U0a's stub, plus an environment table and deploy steps), `.env.example` and the progress tracker.
+
+**Decisions the AI made, for the author to check**
+- **CPU-heavy tests got a 30 s timeout.** The 15 s change alone did not make the suite pass: in the first full run, 3 tests in `sim/script.test.ts` hit the 5 s default at 10 to 19 s. They take 1 to 2 s alone. They don't wait on the clock, so they are outside "tests that wait for real time". But "all must pass" needed them, so they got a separate 30 s constant. The 300-ball `ingest` test, flaky on 25 Dec, got the same constant.
+- **`DATABASE_SSL=true` checks the certificate** (`rejectUnauthorized: true`). That is the safe default, but it fails against a provider that signs with its own CA. Not tested against a real TLS database.
+- **`sslmode`/`ssl` are removed from `DATABASE_URL`.** pg lets URL parameters override the `ssl` option. Without this, a provider URL with `?sslmode=require` would silently ignore `DATABASE_SSL`.
+- **`npm start` no longer reads `.env`.** Locally, use `npm run start:local`.
+- **Build command `npm ci --include=dev`.** Some hosts build with `NODE_ENV=production`, and plain `npm ci` would then skip TypeScript. Checked on the clean copy with `NODE_ENV=production`.
+- **`--url` drops any path** (such as `/ws`), because the scripts always add `/api/...` and `/ws` themselves.
+
+**What the AI got wrong, and how it was caught**
+- **It underestimated what "all must pass" needed.** It applied only the 15 s real-time timeout at first. The first full run failed 3 CPU-bound script tests and 1 env test. Caught by running the full suite, not by reasoning.
+- **It missed an existing exact-match test.** `health.test.ts` compares the whole parsed environment with `toEqual`, so the two new defaults broke it. Caught by the same run, and fixed by adding `DATABASE_SSL: false, DB_POOL_MAX: 5`.
+
+**Tests (run Sat 26 Dec 2026)**
+- `npm test` twice in a row: shared 111 passed (4 files); server 230 passed (23 files), 0 failed, 0 skipped.
+- `npm run typecheck`: exit 0. `npm run build`: exit 0.
+- **Clean copy** without `node_modules`, `dist` or `.env`:
+  - `npm ci` and `npm run build` exit 0; also with `NODE_ENV=production` and `--include=dev`.
+  - `npm start` with environment variables only, on a temporary schema (dropped afterwards): health ok.
+  - `loadtest --url ws://127.0.0.1:3917/` with 10 clients for 10 s: PASS, 0 missing, duplicate or out of order.
+  - `--url ftp://x` was refused.
+  - 0 secrets in the server log.
+
+**For the author to review by hand**
+- `withoutSslParams` and `pgConfig` in `apps/server/src/db/pool.ts`.
+- The two timeout constants in `apps/server/test/timeouts.ts`, and whether 30 s for the CPU-heavy tests is acceptable.
+- The environment table and deploy steps in `README.md`.
