@@ -143,10 +143,14 @@ export async function startServer(
   attachWebSocket(app.server, hub);
 
   if (env.SIM_ENABLED) {
-    // new cycles play only matches with a saved line for every ball, shuffled, no repeat until all
-    // are used. The cycle in progress and the next one keep the seeds already in sim_state.
+    // cycles play only matches with a saved line for every ball, shuffled, no repeat until all are
+    // used. A cycle in progress with a covered seed resumes; one with an uncovered seed (left from
+    // before the lines existed) is ended at the next play, like a reset, and seq goes on.
     let seedSource = randomSeed;
+    let isPlayable: ((seed: number) => boolean) | undefined;
     if (covered.length > 0) {
+      const coveredSet = new Set(covered);
+      isPlayable = (seed) => coveredSet.has(seed);
       const state = await simState(pool, DEMO_MATCH_ID);
       const deck = new SeedDeck(covered, Math.random, state ? [state.seed, state.nextSeed] : []);
       seedSource = () => deck.next();
@@ -157,6 +161,7 @@ export async function startServer(
       intervalMs: simConfig.intervalMs,
       devControls: simConfig.devControls,
       randomSeed: seedSource,
+      ...(isPlayable ? { isPlayable } : {}),
       onError: (error) => app.log.error({ err: error }, "simulator play failed; retrying on the next tick"),
     });
     // resumes from the stored balls: the next entry is always the cycle's stored ball count

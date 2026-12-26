@@ -14,6 +14,12 @@ export interface SimulatorOptions {
   randomSeed: () => number;
   /** called when a timer-driven play fails; the same entry is retried on the next timer */
   onError?: (error: unknown) => void;
+  /**
+   * Seeds this server may play (those with commentary written in advance). When given, a cycle
+   * whose seed is not playable (one chosen before the lines existed) is ended at its next play,
+   * as a reset would, and the next cycle gets a playable seed. When absent, any seed plays.
+   */
+  isPlayable?: (seed: number) => boolean;
 }
 
 /**
@@ -80,6 +86,8 @@ export class Simulator implements BallSource {
     const { sink } = this.opts;
     const info = await sink.currentCycle();
     if (info === null) return this.playFirst(this.nextCycle(null));
+    // a cycle left over from before the playable seeds existed: start a new one, seq goes on
+    if (!this.playable(info.seed)) return this.playFirst(this.nextCycle(info));
 
     const script = this.scriptFor(info.seed);
     const count = await sink.countInCycle(info.cycle);
@@ -94,7 +102,9 @@ export class Simulator implements BallSource {
 
   private nextCycle(current: CycleInfo | null): CycleInfo {
     if (current === null) return { cycle: 1, seed: this.newSeed(), nextSeed: this.newSeed() };
-    return { cycle: current.cycle + 1, seed: current.nextSeed, nextSeed: this.newSeed() };
+    // the next seed was chosen a cycle ahead; replace it if it is not playable
+    const seed = this.playable(current.nextSeed) ? current.nextSeed : this.newSeed();
+    return { cycle: current.cycle + 1, seed, nextSeed: this.newSeed() };
   }
 
   private async playFirst(info: CycleInfo): Promise<PlayedEntry> {
@@ -113,6 +123,10 @@ export class Simulator implements BallSource {
   private scriptFor(seed: number): Script {
     if (this.script?.seed !== seed) this.script = generateScript(seed);
     return this.script;
+  }
+
+  private playable(seed: number): boolean {
+    return this.opts.isPlayable ? this.opts.isPlayable(seed) : true;
   }
 
   private newSeed(): number {

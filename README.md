@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-A mobile-first second-screen cricket match centre: live score, ball-by-ball feed, predictions, moderated chat and grounded "Ask the match" answers, built to stay correct on bad networks. The demo match is **simulated**: "Coastal Comets vs Highland Hawks", with fictional players.
+A mobile-first second-screen cricket match centre: live score, ball-by-ball feed, predictions, moderated chat and grounded "Ask the match" answers, built to stay correct on bad networks. The demo match is **simulated**: "Coastal Comets vs Highland Hawks", with fictional players. It loops through a set of seeded matches, so **matches repeat**, and their commentary lines were **AI-written in advance** from the ball data ([details](#commentary-written-in-advance)).
 
 > **Status (Sat 26 Dec 2026):** M1 to M7 are built and tested locally: auth and roles, the sequenced live feed, WebSocket replay then live, predictions with locking and a leaderboard, moderated chat, AI commentary with a template fallback, Ask the match, and the mobile web client. **Not yet done:** deploy (no live link yet), and a check of the AI against a real provider (no key was set during development). See [What is missing](#what-is-missing). [ARCHITECTURE.md](ARCHITECTURE.md) explains how it works.
 
@@ -177,7 +177,9 @@ At runtime:
 - If the file is missing or no match is fully covered, everything behaves as before: random seeds, live AI, then the template.
 - The loop already in progress at the first start, and the next one, keep the seeds already chosen.
 
-**Security note:** the repo is public, so the saved seeds, the lines and the simulator code let anyone work out the upcoming balls of a match. This is acceptable only because the match is simulated and nothing of value depends on it. It would not be acceptable for a real match, or for predictions with real prizes.
+**Security note: predictions can be cheated.** The match is simulated from seeds in a public repo, so someone who reads the code could predict balls. With a real data feed the outcomes wouldn't be known in advance, and the server would still lock picks when the over starts.
+
+The saved seeds, the lines and the simulator code let anyone work out the upcoming balls of a match, and so pick the right bucket for every over and top the leaderboard. This is acceptable only because the match is simulated and nothing of value depends on it. It would not be acceptable for a real match, or for predictions with real prizes.
 
 ## What is missing
 

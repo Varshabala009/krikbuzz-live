@@ -151,6 +151,42 @@ describeDb('saved lines on the live path', { timeout: CPU_HEAVY_TEST_TIMEOUT_MS 
     expect((await rows()).map((r) => r.source)).toEqual(['template', 'ai']);
   });
 
+  it('a cycle with an uncovered seed (stored before the lines existed) is replaced at the next play by a covered one', async () => {
+    const UNCOVERED = 356812495;
+    // an earlier server, with no lines file: random seeds, both uncovered
+    const old = new Simulator({ sink: new DbSink(db.pool, { onListenerError: () => undefined }), intervalMs: 2500, devControls: true, randomSeed: () => UNCOVERED });
+    for (let i = 0; i < 3; i++) await old.tick();
+
+    // this server has saved lines for SEED only
+    const saved = new SavedLines(savedFor(SEED));
+    const sink = new DbSink(db.pool, { onListenerError: () => undefined });
+    const worker = new CommentaryWorker({ pool: db.pool, ai: testAi([]).ai, matchId: 'demo', onLine: () => undefined, saved });
+    sink.onBall((ball, played) => worker.onBall(ball, { seed: played.seed, index: played.entry.index }));
+    const covered = new Set(saved.coveredSeeds());
+    const deck = new SeedDeck([...covered]);
+    const sim = new Simulator({ sink, intervalMs: 2500, devControls: true, randomSeed: () => deck.next(), isPlayable: (seed) => covered.has(seed) });
+    const played = await sim.tick();
+    await sim.tick();
+    await worker.idle();
+
+    expect(played).toMatchObject({ cycle: 2, seed: SEED, entry: { index: 0 } }); // a new cycle, from its first ball
+    const balls = (await db.pool.query<{ seq: number; cycle: number }>('SELECT seq, cycle FROM balls ORDER BY seq')).rows;
+    expect(balls.map((r) => [r.seq, r.cycle])).toEqual([[1, 1], [2, 1], [3, 1], [4, 2], [5, 2]]); // seq never rewound
+    const lines = (await rows()).filter((r) => r.seq >= 4);
+    expect(lines.map((r) => r.source)).toEqual(['ai', 'ai']);
+    expect((await db.pool.query('SELECT seed, next_seed FROM sim_state')).rows[0]).toEqual({ seed: SEED, next_seed: SEED });
+  });
+
+  it('a covered cycle in progress still resumes after a restart, and its line is not cut short', async () => {
+    const saved = new SavedLines(savedFor(SEED));
+    const covered = new Set(saved.coveredSeeds());
+    const mk = () => new Simulator({ sink: new DbSink(db.pool, { onListenerError: () => undefined }), intervalMs: 2500, devControls: true, randomSeed: () => SEED, isPlayable: (s) => covered.has(s) });
+    await mk().tick();
+    await mk().tick();
+    const third = await mk().tick();
+    expect(third).toMatchObject({ cycle: 1, seed: SEED, entry: { index: 2 } });
+  });
+
   it('a restart continues correctly: balls stored while down get their saved lines, and play goes on', async () => {
     const saved = new SavedLines(savedFor(SEED));
     const first = setup(saved);
