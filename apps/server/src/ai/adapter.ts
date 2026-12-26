@@ -14,6 +14,8 @@ export interface CompletionRequest {
 
 export interface LlmProvider {
   readonly name: string;
+  /** the model id, for logs and the call records */
+  readonly model?: string;
   /** resolves with the model's raw text; must stop when `signal` aborts */
   complete(request: CompletionRequest, signal: AbortSignal): Promise<string>;
 }
@@ -49,6 +51,8 @@ export interface AiOptions {
   /** model calls per minute across all kinds, kept under the free tier's rate limit; default no limit */
   perMinute?: number;
   log?: (message: string) => void;
+  /** one entry per provider attempt: feature, provider, model, ms, result and fallback; no text */
+  onCall?: (entry: { feature: AiKind; provider: string; model: string; ms: number; result: string; fallback: string | null }) => void;
   now?: () => number;
 }
 
@@ -102,7 +106,14 @@ export class Ai {
       const left = deadline - this.now();
       if (left <= 0) break;
       this.recent.push(this.now());
+      const callStart = this.now();
       const text = await withTimeout((signal) => provider.complete(request, signal), Math.min(timing.perProviderMs, left));
+      const ms = this.now() - callStart;
+      const isLast = provider === this.opts.providers.at(-1);
+      const result = text.ok ? 'ok'
+        : text.error instanceof ProviderHttpError ? (text.error.status === 429 ? 'http_429' : text.error.status >= 500 ? 'http_5xx' : 'http_error')
+        : text.reason.startsWith('timed out') ? 'timeout' : 'error';
+      this.opts.onCall?.({ feature: kind, provider: provider.name, model: provider.model ?? provider.name, ms, result, fallback: text.ok ? null : isLast ? 'caller' : 'next_provider' });
       if (text.ok) {
         this.cooling.delete(provider.name);
         return { text: text.value, provider: provider.name };

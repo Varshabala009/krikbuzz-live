@@ -529,3 +529,21 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - the `button { color: inherit }` rule, caught by the audit;
 - a second headless Edge started on the same debugging port as a running capture, which hung it. The capture was stopped and rerun;
 - one `git diff --stat` was run during a task that said "no git commands" (read-only, but against the instruction).
+
+## Live AI commentary for wickets, fours and sixes (Sat 26 Dec 2026)
+
+**What the AI did:**
+- built `src/ai/liveCommentary.ts`: live Gemini lines for wickets, fours and sixes only, a strict JSON answer, the usual checks plus a deny-list for things the data does not hold, a 2 s budget, the pause and probe rule, and caps read from the database;
+- added migration 0007 (`ai_calls`, `commentary.written_live`), per-call logs for every feature, and the "Live AI" tag;
+- removed the old path that called the model on every ball without a saved line, and could fall back to Groq;
+- wrote the tests, including a 30 s stall, timeout, bad answer, 429, caps across a restart, no viewers, one final line per ball, abusive chat while AI is down, and a model trying to put its own number into an Ask answer.
+
+**Measured on the local app, 5 minutes, one viewer, the hosted database, the real Gemini key:**
+- 119 balls, each with exactly one line: **2 live, 117 saved, 0 template**. 21 of the balls were wickets, fours or sixes.
+- **8 Gemini calls:** 2 answered (947 and 1554 ms) and 6 timed out at 1.5 to 1.9 s. Average 1639 ms over all calls, 1251 ms for the 2 that answered. There were no 429s, no rejected lines and no errors.
+- The first 3 timeouts paused live commentary. Two probes after the pause also timed out, and the third worked. 13 events were skipped while paused, and all got their saved lines.
+- Lines reached the viewer on average 397 ms after their ball, at most 3.0 s. The worst cases were events whose call timed out. After the 2 s decision, the fallback line still has to be stored and the over totals read from the hosted database before it is sent.
+
+**What this shows, honestly:** with `gemini-3.5-flash-lite` from this machine, a call often takes longer than the 2 s budget, less the time spent counting in the hosted database. Most event balls therefore got their saved line. The feed was never delayed: balls, the saved lines and the fallbacks all worked as designed. Options for the author, none of them taken: keep the database counting outside the 2 s; host the server nearer to Google; or accept that live lines are rare.
+
+**Where AI was not used:** no saved lines were regenerated or edited. Ask still computes every number in code; the model only classifies.

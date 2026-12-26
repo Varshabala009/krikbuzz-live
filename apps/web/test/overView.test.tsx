@@ -174,3 +174,19 @@ describe('no animation during replay', () => {
     expect(animateSeqFor([ball(4), ball(5)], true)).toBe(0);
   });
 });
+
+describe('Live AI tag', () => {
+  it('only on lines written live; saved AI lines and templates do not get it', () => {
+    const live = renderToStaticMarkup(<BallRow ball={ball(1, { batterRuns: 6 })} isNew={false} commentary={{ text: 'Huge.', source: 'ai', writtenLive: true }} />);
+    expect(live).toContain('>Live AI<');
+    expect(live).not.toContain('>Auto<');
+    const saved = renderToStaticMarkup(<BallRow ball={ball(1)} isNew={false} commentary={{ text: 'Single.', source: 'ai' }} />);
+    expect(saved).not.toContain('Live AI');
+  });
+
+  it('keeps the flag from the socket message', async () => {
+    const { parseCommentary } = await import('../src/lib/commentary.js');
+    expect(parseCommentary({ type: 'commentary', seq: 3, text: 'x', source: 'ai', writtenLive: true })).toEqual({ seq: 3, text: 'x', source: 'ai', writtenLive: true });
+    expect(parseCommentary({ type: 'commentary', seq: 3, text: 'x', source: 'ai', writtenLive: 'yes' })).toEqual({ seq: 3, text: 'x', source: 'ai' });
+  });
+});

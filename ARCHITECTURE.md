@@ -88,22 +88,28 @@ Scoring happens in the ingest transaction of the over's 6th legal ball: 10 point
 There is one adapter (`ai/adapter.ts`) for every model call. Each provider is tried once, with its own timeout, inside a total budget: Gemini, then Groq. Each kind of call (commentary, Ask, moderation) has an hourly cap, counted atomically in `ai_usage` with `INSERT … ON CONFLICT DO UPDATE … RETURNING`. Any failure returns null, and every caller has a deterministic fallback. Keys live only in the server's environment and travel in request headers, so they never appear in a URL or a log. **With no key set, every feature still works on its fallback.**
 
 **Quota.**
-- There is a per-minute budget across all kinds (`AI_CALLS_PER_MINUTE`, default 10). Commentary is low priority and may use only half of it, so moderation and Ask always have room.
-- Commentary also has the smallest hourly cap (30), and it makes no model call while no one is connected: the template line is still stored.
-- A provider that answers 429 is skipped for its `Retry-After`, or else for 30 s, doubling up to 10 minutes. The backup provider is used meanwhile.
+- Chat checks and Ask share an in-memory per-minute budget (`AI_CALLS_PER_MINUTE`, default 10) and hourly caps in `ai_usage`. Gemini first, Groq as the backup.
+- Live commentary has its own limits, counted in the database (`ai_calls`, migration 0007): 5 calls a minute, 40 an hour and 200 a Pacific day, retries and failures included. With the 10 above, that is Gemini's free 15 a minute. 200 of its 500 a day go to commentary; the rest is for chat checks and Ask. Because the counts are rows, a restart does not reset them. A call is recorded before it is made, so a crash mid-call still counts.
+- A chat-check or Ask provider that answers 429 is skipped for its `Retry-After`, or else for 30 s, doubling up to 10 minutes. The backup provider is used meanwhile.
 - For reasoning models (gpt-oss), the server asks for low effort and leaves 512 extra output tokens. Otherwise the reasoning uses up the limit and the answer comes back empty.
+- Every call is logged with its feature, provider, model, time taken, result and fallback, and also stored in `ai_calls`. Keys, prompts, replies and chat text are never logged or stored.
 
 **Commentary**
-- The ball is stored and sent first. The worker only sees it afterwards, from a queue, so the feed cannot wait on a model. The test stalls the model for 30 s: balls stay on time, and every line is a labelled template.
-- The model receives only that one ball's fields as JSON, kept apart from the instructions.
-- Its line is accepted only if it passes every check: the JSON shape; no markup; every number appears in the input; every player name belongs to that ball; no wicket or boundary claimed that did not happen. Otherwise the template line is used, stored as `source = template` and shown with a "template" tag.
-- `commentary(match_id, seq)` is a primary key, so there is one final line per ball and a late line is discarded. With more than 3 balls waiting, the waiting ones get the template at once. On startup, balls without a line get the template.
+- The ball is stored and sent first. The worker only sees it afterwards, from a queue, so the feed cannot wait on a model. The test stalls the model for 30 s: balls stay on time, and the event's line falls back within the 2 s budget.
+- **Ordinary balls** get their saved line (see below) or the template. They make no model call.
+- **Wickets, fours and sixes** (`ai/liveCommentary.ts`) get a live Gemini call, but only while a viewer is connected, the worker is not behind (at most 3 waiting), live commentary is not paused, and the database counts are under the caps.
+  - The model receives only that ball's fields and the score after it, as JSON kept apart from the instructions, and must answer `{"line": "..."}`.
+  - The line must pass `acceptAiLine`: the JSON shape; no markup; every number appears in the input; every player name belongs to that ball; no wicket or boundary claimed that did not happen. It must also pass a deny-list for things the data does not hold: shot names and directions, fielders and fielding positions, the crowd, the pitch, the type of delivery and the weather.
+  - The whole budget, counting included, is 2 s. Otherwise the ball gets its saved line, then the template.
+  - After a 429, or 3 failures in a row, live calls pause for 60 s. After the pause, the next event is a single probe: success resumes, failure pauses again. Only this pause state is in memory.
+  - Groq is never used for commentary.
+- `commentary(match_id, seq)` is a primary key, so there is one final line per ball and a late answer is discarded. A live line is stored with `written_live = true`, and the page shows a "Live AI" tag only on those. Template lines are tagged "Auto". On startup, balls without a line get their saved line or the template, with no model call.
 
 **Commentary written in advance**
 - For a fixed set of seeds, `src/precompute-commentary.ts` builds each match with `generateScript` and asks Gemini for one line per ball, in batches of about 25. Each call carries only those balls' own fields and the score after each, and tells the model never to mention later balls.
 - Every line passes `acceptAiLine`, and the lines are stored in `apps/server/data/commentary-lines.json` by seed and ball index, with a hash of exactly the fields the model saw.
-- New cycles draw seeds from a shuffled deck of fully covered seeds (`SeedDeck`), so the matches repeat.
-- The sink passes each listener the played entry (seed and index, server-side only). After the commit and the broadcast, the worker sends the saved line if the live ball's hash matches and the line still passes the checks. Otherwise it uses the live AI, then the template. Backfill after a restart uses the saved lines for the current cycle, whose seed is in `sim_state`.
+- New cycles draw seeds from a shuffled deck of fully covered seeds (`SeedDeck`), so the matches repeat. A loop in progress whose seed is not covered is ended at its next ball.
+- The sink passes each listener the played entry (seed and index, server-side only). After the commit and the broadcast, the worker uses the saved line if the live ball's hash matches and the line still passes the checks. Backfill after a restart uses the saved lines for the current cycle, whose seed is in `sim_state`.
 - The repo is public, so the file and the seeds let anyone work out upcoming balls. That is acceptable only because the match is simulated.
 
 **Ask the match**

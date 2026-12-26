@@ -81,6 +81,15 @@ describeDb('chat', { timeout: REAL_TIME_TEST_TIMEOUT_MS }, () => {
     await s.close();
   });
 
+  it('AI down: abusive chat is never posted, whether the word list catches it (422) or not (503)', async () => {
+    const s = await setup([stalledProvider(), failingProvider()]);
+    expect((await s.say('you fucking idiot')).statusCode).toBe(422); // the list needs no AI
+    expect((await s.say('you are a worthless loser, go away')).statusCode).toBe(503); // unchecked: refused
+    expect(s.sent).toEqual([]);
+    expect(await s.stored()).toEqual([]);
+    await s.close();
+  });
+
   it('with no AI configured, the same rule holds', async () => {
     const s = await setup([]);
     expect((await s.say('nice batting')).statusCode).toBe(503);

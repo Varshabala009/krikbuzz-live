@@ -2,10 +2,10 @@ import type { Pool } from '../pool.js';
 import type { BallRow } from './balls.js';
 
 /** true if stored; false if the ball already has its one final line (a late line is discarded). */
-export async function insertCommentary(db: Pool, matchId: string, seq: number, text: string, source: 'ai' | 'template'): Promise<boolean> {
+export async function insertCommentary(db: Pool, matchId: string, seq: number, text: string, source: 'ai' | 'template', writtenLive = false): Promise<boolean> {
   const { rowCount } = await db.query(
-    'INSERT INTO commentary (match_id, seq, text, source) VALUES ($1, $2, $3, $4) ON CONFLICT (match_id, seq) DO NOTHING',
-    [matchId, seq, text, source],
+    'INSERT INTO commentary (match_id, seq, text, source, written_live) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (match_id, seq) DO NOTHING',
+    [matchId, seq, text, source, writtenLive],
   );
   return rowCount === 1;
 }

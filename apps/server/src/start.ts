@@ -3,6 +3,8 @@ import { Ai } from "./ai/adapter.js";
 import type { LlmProvider } from "./ai/adapter.js";
 import { CommentaryWorker } from "./ai/commentaryWorker.js";
 import { providersFromEnv } from "./ai/providers.js";
+import { LiveCommentary } from "./ai/liveCommentary.js";
+import { recordAiCall } from "./db/queries/aiCalls.js";
 import { dbUsageCounter } from "./ai/usage.js";
 import { buildApp } from "./app.js";
 import { RetentionJob } from "./jobs/retention.js";
@@ -89,12 +91,20 @@ export async function startServer(
   // one adapter for commentary, Ask and moderation; with no key set it is off and every
   // feature uses its fallback. It logs through the app, which exists by the time it calls.
   let log: ((message: string) => void) | null = null;
+  let callLog: ((entry: object) => void) | null = null;
+  const providers = options.aiProviders ?? providersFromEnv(env);
   const ai = new Ai({
-    providers: options.aiProviders ?? providersFromEnv(env),
+    // chat checks and Ask: Gemini first, Groq as the backup
+    providers,
     usage: dbUsageCounter(pool),
     hourlyCap: { commentary: env.AI_COMMENTARY_PER_HOUR, ask: env.AI_ASK_PER_HOUR, moderation: env.AI_MODERATION_PER_HOUR },
     perMinute: env.AI_CALLS_PER_MINUTE,
     log: (message) => log?.(message),
+    // every chat-check and Ask attempt: logged and recorded (no message or question text)
+    onCall: (entry) => {
+      callLog?.(entry);
+      void recordAiCall(pool, entry).catch(() => undefined);
+    },
   });
   // the hub is created after the app; chat reaches it through this once it exists
   let publishChat: ((matchId: string, message: ChatMessageDto) => void) | null = null;
@@ -109,6 +119,7 @@ export async function startServer(
     webRoot: options.webRoot === undefined ? webRootIfBuilt() : options.webRoot,
   });
   log = (message) => app.log.warn(message);
+  callLog = (entry) => app.log.info({ ai: entry }, "ai call");
   // the email and password are never logged
   if (admin) app.log.info(`admin account ${adminSeed}`);
   else app.log.warn("ADMIN_EMAIL and ADMIN_PASSWORD are not set: no admin account, so POST /simulate cannot be used");
@@ -129,7 +140,15 @@ export async function startServer(
   const covered = savedLines.coveredSeeds();
   const commentary = new CommentaryWorker({
     saved: savedLines,
-    pool, ai, matchId: DEMO_MATCH_ID,
+    pool, matchId: DEMO_MATCH_ID,
+    // live lines for wickets, fours and sixes: Gemini only, never Groq
+    live: new LiveCommentary({
+      pool,
+      provider: providers.find((p) => p.name === "gemini") ?? null,
+      limits: { perMinute: env.AI_COMMENTARY_PER_MINUTE, perHour: env.AI_COMMENTARY_PER_HOUR, perDay: env.AI_COMMENTARY_PER_DAY },
+      // feature, provider, model, time, result and fallback only: never keys, prompts or chat text
+      log: (entry) => app.log.info({ ai: entry }, "ai commentary"),
+    }),
     // extras only: the line, with the over and partnership totals after its ball when they can
     // be read (the plain /ws is untouched). A failed read still sends the line.
     onLine: (line) => {

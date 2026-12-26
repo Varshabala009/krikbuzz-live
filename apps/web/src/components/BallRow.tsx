@@ -45,6 +45,9 @@ export function BallRow({ ball, isNew, commentary = null }: { ball: BallDto; isN
         {commentary ? (
           <p className="text-base">
             {commentary.text}
+            {commentary.writtenLive && (
+              <span className="ml-2 rounded border border-accent px-1 align-middle text-[12px] text-accent" title="Written live by AI for this ball, from its data only, then checked">Live AI</span>
+            )}
             {commentary.source === 'template' && (
               <span className="ml-2 rounded border border-line px-1 align-middle text-[12px] text-muted" title="A fallback line from a template: the AI line was not ready or failed the checks">Auto</span>
             )}

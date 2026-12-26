@@ -31,10 +31,11 @@ export interface BallRow {
   /** from the commentary table, on reads that join it */
   commentary_text?: string | null;
   commentary_source?: 'ai' | 'template' | null;
+  commentary_live?: boolean | null;
 }
 
 /** SELECT list for reads that send balls to clients: each ball with its line, if written. */
-export const BALL_WITH_COMMENTARY = `SELECT b.*, c.text AS commentary_text, c.source AS commentary_source
+export const BALL_WITH_COMMENTARY = `SELECT b.*, c.text AS commentary_text, c.source AS commentary_source, c.written_live AS commentary_live
   FROM balls b LEFT JOIN commentary c ON c.match_id = b.match_id AND c.seq = b.seq`;
 
 /** The columns of one ball, before it has a seq. */

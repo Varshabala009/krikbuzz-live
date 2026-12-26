@@ -14,7 +14,7 @@ import { REAL_TIME_TEST_TIMEOUT_MS } from '../timeouts.js';
 const describeDb = describe.skipIf(!TEST_DATABASE_URL);
 
 const ALL_TABLES = [
-  'ai_usage', 'balls', 'chat', 'commentary', 'matches', 'overs', 'prediction_scores',
+  'ai_calls', 'ai_usage', 'balls', 'chat', 'commentary', 'matches', 'overs', 'prediction_scores',
   'predictions', 'schema_migrations', 'sim_state', 'user_points', 'users',
 ];
 

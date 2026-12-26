@@ -28,7 +28,7 @@ describeDb('startServer', { timeout: REAL_TIME_TEST_TIMEOUT_MS }, () => {
     started = await startServer({ DATABASE_URL: db.url, JWT_SECRET: TEST_JWT_SECRET, SIM_ENABLED: 'false', SIM_INTERVAL_MS: '500' });
 
     const { rows } = await db.pool.query<{ n: number }>('SELECT count(*)::int AS n FROM schema_migrations');
-    expect(rows[0]?.n).toBe(6);
+    expect(rows[0]?.n).toBe(7);
     expect(started.simulator).toBeNull();
     await wait(1200);
     expect(await count()).toBe(0);

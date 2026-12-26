@@ -80,6 +80,19 @@ describeDb('Ask the match', { timeout: CPU_HEAVY_TEST_TIMEOUT_MS }, () => {
     await s.close();
   });
 
+  it('a model that adds its own number never gets it into the answer: the numbers are from the database', async () => {
+    const plain = await setup(30);
+    const truth = (await plain.ask('who is the top scorer')).json();
+    await plain.close();
+    // the classifier tries to answer, with an invented figure; only its intent is used
+    const model = fakeProvider(() => '{"intent":"top_scorer","player":null,"over":null,"answer":"The top scorer made 999 runs"}');
+    const s = await setup(0, testAi([model]).ai);
+    const body = (await s.ask('tell me the leading run getter')).json();
+    expect(body.answer).not.toMatch(/999/);
+    expect(body).toMatchObject({ kind: 'answer', intent: 'top_scorer', answer: truth.answer });
+    await s.close();
+  });
+
   it('a stalled model ends in a refusal within the budget, not a hang', async () => {
     const s = await setup(3, testAi([stalledProvider()]).ai);
     const started = Date.now();

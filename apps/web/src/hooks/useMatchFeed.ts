@@ -72,7 +72,7 @@ export function useMatchFeed(matchId: string) {
       },
       onOther: (message) => {
         const line = parseCommentary(message);
-        if (line) setLines((prev) => addLine(prev, line.seq, { text: line.text, source: line.source }));
+        if (line) setLines((prev) => addLine(prev, line.seq, { text: line.text, source: line.source, ...(line.writtenLive ? { writtenLive: true as const } : {}) }));
         const totals = parseLive(message);
         if (totals) setLive((prev) => (prev && prev.seq > totals.seq ? prev : totals));
         const chatMessage = parseChat(message);

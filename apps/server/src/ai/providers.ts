@@ -28,6 +28,7 @@ export const REASONING_TOKEN_ALLOWANCE = 512;
 export function geminiProvider(apiKey: string, model: string, fetchFn: Fetch = fetch): LlmProvider {
   return {
     name: 'gemini',
+    model,
     async complete(request: CompletionRequest, signal: AbortSignal): Promise<string> {
       const res = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
@@ -53,6 +54,7 @@ export function groqProvider(apiKey: string, model: string, fetchFn: Fetch = fet
   const reasoning = isReasoningModel(model);
   return {
     name: 'groq',
+    model,
     async complete(request: CompletionRequest, signal: AbortSignal): Promise<string> {
       const res = await fetchFn('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',

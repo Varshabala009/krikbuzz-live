@@ -13,9 +13,9 @@ export function lineFor(ball: BallDto, lines: CommentaryLines): CommentaryDto | 
 /** A `commentary` socket message, checked; null if it is anything else. */
 export function parseCommentary(message: { type: string } & Record<string, unknown>): ({ seq: number } & CommentaryDto) | null {
   if (message.type !== 'commentary') return null;
-  const { seq, text, source } = message;
+  const { seq, text, source, writtenLive } = message;
   if (typeof seq !== 'number' || typeof text !== 'string' || (source !== 'ai' && source !== 'template')) return null;
-  return { seq, text, source };
+  return { seq, text, source, ...(writtenLive === true ? { writtenLive: true as const } : {}) };
 }
 
 /** Adds a line, dropping the oldest beyond MAX_LINES. */

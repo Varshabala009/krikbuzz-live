@@ -27,7 +27,7 @@ describe('loadMigrations', () => {
     dir = undefined;
   });
 
-  it('finds the six numbered files in order', async () => {
+  it('finds the seven numbered files in order', async () => {
     expect((await loadMigrations()).map((m) => m.filename)).toEqual([
       '0001_users_and_matches.sql',
       '0002_balls_and_overs.sql',
@@ -35,6 +35,7 @@ describe('loadMigrations', () => {
       '0004_chat_and_commentary.sql',
       '0005_sim_state_and_ai_usage.sql',
       '0006_seed_demo_match.sql',
+      '0007_ai_calls_and_live_lines.sql',
     ]);
   });
 

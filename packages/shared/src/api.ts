@@ -49,7 +49,8 @@ export interface BallDto {
    * written after the ball is sent and arrives as a `commentary` message); filled on
    * GET /balls and on replay.
    */
-  commentary: { text: string; source: 'ai' | 'template' } | null;
+  /** writtenLive: an optional addition, true only for a line a model wrote live for this ball */
+  commentary: { text: string; source: 'ai' | 'template'; writtenLive?: true } | null;
   /**
    * Epoch ms of balls.created_at: the start of the ball's transaction, a few ms before its
    * commit, so a latency measured from it is slightly high, never low. Server clock.
@@ -120,7 +121,7 @@ export type WsMessage =
   | { type: 'hello'; latestSeq: number; oldestSeq: number | null; cycle: number | null }
   | { type: 'gap'; oldestSeq: number }
   | { type: 'hb'; seq: number }
-  | { type: 'commentary'; seq: number; text: string; source: 'ai' | 'template'; live?: LiveDto }
+  | { type: 'commentary'; seq: number; text: string; source: 'ai' | 'template'; writtenLive?: true; live?: LiveDto }
   | ({ type: 'chat' } & ChatMessageDto);
 
 /** GET /api/matches/:id/predictions/open. `over` in API numbering. */

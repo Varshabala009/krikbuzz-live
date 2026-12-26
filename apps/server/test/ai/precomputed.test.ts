@@ -6,12 +6,13 @@ import { templateLine } from '../../src/ai/commentary.js';
 import { CommentaryWorker } from '../../src/ai/commentaryWorker.js';
 import { ballHash, batchRequest, parseBatch, SavedLines, scriptBallDto, SeedDeck } from '../../src/ai/precomputed.js';
 import type { LinesFileData } from '../../src/ai/precomputed.js';
+import { LiveCommentary } from '../../src/ai/liveCommentary.js';
 import { DbSink } from '../../src/services/dbSink.js';
 import { generateScript, Simulator } from '../../src/sim/index.js';
 import { freshDatabase, TEST_DATABASE_URL } from '../db/testDb.js';
 import type { TestDatabase } from '../db/testDb.js';
 import { CPU_HEAVY_TEST_TIMEOUT_MS } from '../timeouts.js';
-import { fakeProvider, testAi } from './fakes.js';
+import { fakeProvider } from './fakes.js';
 
 const SEED = 4242;
 
@@ -103,10 +104,10 @@ describeDb('saved lines on the live path', { timeout: CPU_HEAVY_TEST_TIMEOUT_MS 
   afterEach(async () => db?.drop());
 
   /** A server-like setup: sink, worker with saved lines, a simulator drawing seeds from the deck. */
-  function setup(saved: SavedLines, model = fakeProvider(() => JSON.stringify({ line: 'Live line.' }))) {
-    const { ai } = testAi([model]);
+  function setup(saved: SavedLines, model = fakeProvider(() => JSON.stringify({ line: 'Live line.' })), viewers = false) {
+    const live = new LiveCommentary({ pool: db.pool, provider: model });
     const sink = new DbSink(db.pool, { onListenerError: () => undefined });
-    const worker = new CommentaryWorker({ pool: db.pool, ai, matchId: 'demo', onLine: () => undefined, saved });
+    const worker = new CommentaryWorker({ pool: db.pool, live, matchId: 'demo', onLine: () => undefined, saved, hasAudience: () => viewers });
     sink.onBall((ball, played) => worker.onBall(ball, { seed: played.seed, index: played.entry.index }));
     const deck = new SeedDeck(saved.coveredSeeds().length ? saved.coveredSeeds() : [SEED]);
     const sim = new Simulator({ sink, intervalMs: 2500, devControls: true, randomSeed: () => deck.next() });
@@ -114,7 +115,7 @@ describeDb('saved lines on the live path', { timeout: CPU_HEAVY_TEST_TIMEOUT_MS 
   }
   const rows = async () => (await db.pool.query<{ seq: number; source: string; text: string }>('SELECT seq, source, text FROM commentary ORDER BY seq')).rows;
 
-  it('a covered match gets its saved AI line on every ball, with no live model call', async () => {
+  it('a covered match gets its saved AI line on every ball; with no viewers, no live model call', async () => {
     const s = setup(new SavedLines(savedFor(SEED)));
     const n = generateScript(SEED).entries.length;
     for (let i = 0; i < n; i++) await s.sim.tick();
@@ -128,21 +129,23 @@ describeDb('saved lines on the live path', { timeout: CPU_HEAVY_TEST_TIMEOUT_MS 
     expect(stored.map((r) => r.text)).toEqual(Array.from({ length: n }, (_, k) => lines[String(k)]!.line));
   });
 
-  it('a hash mismatch falls back to the live AI path, then the template', async () => {
+  it('a hash mismatch on an ordinary ball gives the template, with no live call even with viewers', async () => {
     const data = savedFor(SEED, (l) => { l['1']!.hash = 'not-this-ball'; });
-    const withAi = setup(new SavedLines(data), fakeProvider(() => JSON.stringify({ line: `${'x'.repeat(3)} runs in.` })));
+    const entries = generateScript(SEED).entries.slice(0, 3).map((e) => scriptBallDto(SEED, e));
+    const withAi = setup(new SavedLines(data), fakeProvider(() => JSON.stringify({ line: `${'x'.repeat(3)} runs in.` })), true);
     for (let i = 0; i < 3; i++) await withAi.sim.tick();
     await withAi.worker.idle();
     const stored = await rows();
-    expect(stored.map((r) => r.text.startsWith('Saved: '))).toEqual([true, false, true]);
-    expect(stored[1]).toMatchObject({ source: 'ai', text: 'xxx runs in.' });
-    expect(withAi.model.calls).toBe(1);
+    expect(stored[1]).toMatchObject({ source: 'template' });
+    // live calls only for wickets, fours and sixes among these balls
+    const events = entries.filter((b) => b.wicket !== null || b.batterRuns === 4 || b.batterRuns === 6).length;
+    expect(withAi.model.calls).toBe(events);
   });
 
   it('with the live AI off too, a mismatched ball gets the template', async () => {
     const data = savedFor(SEED, (l) => { l['0']!.hash = 'not-this-ball'; });
     const sink = new DbSink(db.pool, { onListenerError: () => undefined });
-    const worker = new CommentaryWorker({ pool: db.pool, ai: testAi([]).ai, matchId: 'demo', onLine: () => undefined, saved: new SavedLines(data) });
+    const worker = new CommentaryWorker({ pool: db.pool, matchId: 'demo', onLine: () => undefined, saved: new SavedLines(data) });
     sink.onBall((ball, played) => worker.onBall(ball, { seed: played.seed, index: played.entry.index }));
     const sim = new Simulator({ sink, intervalMs: 2500, devControls: true, randomSeed: () => SEED });
     await sim.tick();
@@ -160,7 +163,7 @@ describeDb('saved lines on the live path', { timeout: CPU_HEAVY_TEST_TIMEOUT_MS 
     // this server has saved lines for SEED only
     const saved = new SavedLines(savedFor(SEED));
     const sink = new DbSink(db.pool, { onListenerError: () => undefined });
-    const worker = new CommentaryWorker({ pool: db.pool, ai: testAi([]).ai, matchId: 'demo', onLine: () => undefined, saved });
+    const worker = new CommentaryWorker({ pool: db.pool, matchId: 'demo', onLine: () => undefined, saved });
     sink.onBall((ball, played) => worker.onBall(ball, { seed: played.seed, index: played.entry.index }));
     const covered = new Set(saved.coveredSeeds());
     const deck = new SeedDeck([...covered]);

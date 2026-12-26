@@ -52,7 +52,9 @@ export function serializeBall(row: BallRow, overBase: number = OVER_BASE): BallD
     extras: ballFacts(row.delivery).extras,
     wicket: wicket && { type: wicket.kind, playerOut: wicket.playerOut, newBatter: wicket.newBatter },
     score: scoreOf(row.state),
-    commentary: row.commentary_text && row.commentary_source ? { text: row.commentary_text, source: row.commentary_source } : null,
+    commentary: row.commentary_text && row.commentary_source
+      ? { text: row.commentary_text, source: row.commentary_source, ...(row.commentary_live ? { writtenLive: true as const } : {}) }
+      : null,
     committedAt: row.created_at.getTime(),
   };
 }

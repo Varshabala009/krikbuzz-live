@@ -68,11 +68,14 @@ const EnvSchema = z
     GROQ_API_KEY: optional(z.string().min(10)),
     GROQ_MODEL: optional(z.string().min(1)).transform((v) => v ?? "openai/gpt-oss-20b"),
     /** hourly caps per kind, shared across instances (ai_usage); beyond them the fallback is used */
-    // commentary has a template, so its cap is the smallest: 30 an hour is 720 a day at most
-    AI_COMMENTARY_PER_HOUR: optional(z.coerce.number().int().min(0)).transform((v) => v ?? 30),
+    // live commentary (wickets, fours, sixes on Gemini) gets 5 of Gemini's 15 calls a minute and
+    // 200 of its 500 a day; the rest is kept for chat checks and Ask. Counted in ai_calls.
+    AI_COMMENTARY_PER_MINUTE: optional(z.coerce.number().int().min(0)).transform((v) => v ?? 5),
+    AI_COMMENTARY_PER_HOUR: optional(z.coerce.number().int().min(0)).transform((v) => v ?? 40),
+    AI_COMMENTARY_PER_DAY: optional(z.coerce.number().int().min(0)).transform((v) => v ?? 200),
     AI_ASK_PER_HOUR: optional(z.coerce.number().int().min(0)).transform((v) => v ?? 60),
     AI_MODERATION_PER_HOUR: optional(z.coerce.number().int().min(0)).transform((v) => v ?? 300),
-    /** model calls per minute across all kinds, under the free tiers' rate limits; commentary may use half */
+    /** chat-check and Ask calls per minute (in memory); with commentary's 5 that is Gemini's 15 */
     AI_CALLS_PER_MINUTE: optional(z.coerce.number().int().min(1)).transform((v) => v ?? 10),
   })
   .superRefine((env, ctx) => {

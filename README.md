@@ -2,7 +2,7 @@
 
 A mobile-first second-screen cricket match centre: live score, ball-by-ball feed, predictions, moderated chat and grounded "Ask the match" answers, built to stay correct on bad networks. The demo match is **simulated**: "Coastal Comets vs Highland Hawks", with fictional players. It loops through a set of seeded matches, so **matches repeat**, and their commentary lines were **AI-written in advance** from the ball data ([details](#commentary-written-in-advance)).
 
-> **Status (Sat 26 Dec 2026):** M1 to M7 are built and tested locally: auth and roles, the sequenced live feed, WebSocket replay then live, predictions with locking and a leaderboard, moderated chat, AI commentary with a template fallback, Ask the match, and the mobile web client. **Not yet done:** deploy (no live link yet), and a check of the AI against a real provider (no key was set during development). See [What is missing](#what-is-missing). [ARCHITECTURE.md](ARCHITECTURE.md) explains how it works.
+> **Status (Sat 26 Dec 2026):** M1 to M7 are built and tested locally: auth and roles, the sequenced live feed, WebSocket replay then live, predictions with locking and a leaderboard, moderated chat, AI commentary (saved lines, live lines for wickets, fours and sixes, and a template fallback), Ask the match, and the mobile web client. The AI has been run against the real Gemini and Groq APIs locally. **Not yet done:** deploy (no live link yet). See [What is missing](#what-is-missing). [ARCHITECTURE.md](ARCHITECTURE.md) explains how it works.
 
 ## What it does
 
@@ -13,7 +13,7 @@ A mobile-first second-screen cricket match centre: live score, ball-by-ball feed
 | Sign up and log in (fan); admin seeded from the environment | **Sign in** in the header |
 | Predict the next over (0-5, 6-10, 11+), locked when the over starts, scored after it | **Predict** tab; **Board** tab for the leaderboard |
 | Fan chat: 5 per 10 s, AI moderation (422), presets only if moderation is down (503) | **Chat** tab |
-| One AI commentary line per ball, **written in advance** for a set of seeded matches (see below), with live AI and then a labelled template as fallbacks | Under each ball in the feed |
+| One AI commentary line per ball, **written in advance** for a set of seeded matches (see below). Wickets, fours and sixes get a line **written live** by Gemini while someone is watching (tagged "Live AI"), within strict limits; the saved line, then a template (tagged "Auto"), are the fallbacks | Under each ball in the feed |
 | Ask the match: answers computed from stored balls, with the balls used; refuses predictions | **Ask** tab |
 
 ## Requirements
@@ -94,10 +94,12 @@ Set these on the host. The values below are examples, not real secrets. The serv
 | `GEMINI_MODEL` | no | `gemini-3.5-flash-lite` | Gemini model ID (default `gemini-3.5-flash-lite`). Check it against the provider's list-models endpoint; retired IDs answer 404. |
 | `GROQ_API_KEY` | no | *(from the Groq console)* | Backup provider, tried after Gemini, or alone. |
 | `GROQ_MODEL` | no | `openai/gpt-oss-20b` | Groq model ID (default `openai/gpt-oss-20b`). For reasoning models (gpt-oss, qwen3) the server sends low reasoning effort and 512 extra output tokens. |
-| `AI_COMMENTARY_PER_HOUR` | no | `30` | Commentary calls to the model per hour (default 30). Beyond it, template lines. |
+| `AI_COMMENTARY_PER_MINUTE` | no | `5` | Live commentary calls to Gemini per minute (default 5), retries and failures included. Counted in the database. |
+| `AI_COMMENTARY_PER_HOUR` | no | `40` | Live commentary calls per hour (default 40). |
+| `AI_COMMENTARY_PER_DAY` | no | `200` | Live commentary calls per day (default 200). The day resets at midnight Pacific, like Google's quota. |
 | `AI_ASK_PER_HOUR` | no | `60` | Ask classification calls per hour (default 60). Beyond it, code-only matching. |
 | `AI_MODERATION_PER_HOUR` | no | `300` | Chat moderation calls per hour (default 300). |
-| `AI_CALLS_PER_MINUTE` | no | `10` | Model calls per minute across all kinds (default 10). Commentary may use only half, so chat moderation and Ask keep priority. |
+| `AI_CALLS_PER_MINUTE` | no | `10` | Chat-check and Ask calls per minute (default 10, counted in memory). With commentary's 5, that is Gemini's free 15 a minute. |
 
 Used only locally, never on the host: `TEST_DATABASE_URL`, the database for `npm test` and `--spawn`. Each run creates and drops its own schema there.
 
@@ -173,9 +175,23 @@ The demo match is simulated from a seed, so its balls are known before they are 
 
 At runtime:
 - **New loops only play fully covered matches,** in shuffled order, with no repeat until all have been played. **The demo matches therefore repeat.**
-- After each ball is committed and sent, its saved line is sent if the ball's hash matches. Otherwise the live AI path is used, then the template.
-- If the file is missing or no match is fully covered, everything behaves as before: random seeds, live AI, then the template.
-- The loop already in progress at the first start, and the next one, keep the seeds already chosen.
+- After each ball is committed and sent, its saved line is sent if the ball's hash matches, otherwise the template.
+- If the file is missing or no match is fully covered: random seeds, and template lines except for live wicket, four and six lines.
+- A loop in progress whose seed is not covered (chosen before the lines existed) is ended at its next ball, like a reset, and a covered match starts. seq goes on.
+
+## Live AI commentary for wickets, fours and sixes
+
+On top of the saved lines, the server asks Gemini for a fresh line for each wicket, four or six:
+- **Only after the ball is committed and sent, and only while at least one viewer is connected.** The ball path never waits: a test stalls the model for 30 s and every ball is still stored and sent on time.
+- **The request holds only that ball's data and the score after it.** The answer must be the fixed JSON `{"line": "..."}`. The line must use only that ball's player names and numbers. Lines are rejected if they mention a shot, its direction, fielders, the crowd, the pitch, the type of delivery or the weather, since none of that is in the data.
+- **2 s budget.** With no valid answer in time, the ball gets its saved line, or the template if it has none. Each ball gets one final line: the database keeps only the first, and a late answer is dropped.
+- **Limits, for Gemini's free 15 a minute and 500 a day across all features:** live commentary may make at most 5 calls a minute, 40 an hour and 200 a day, retries and failures included. The counts live in the `ai_calls` table, so a restart does not reset them. The day starts at midnight Pacific, when Google's quota resets. The rest is kept for chat checks and Ask.
+- **Pause:** after a 429, or 3 failures in a row, live commentary pauses for 60 s and balls use their saved lines. After the pause, one call decides: if it works, live lines resume; if not, it pauses again.
+- **Groq is never used for commentary.** It is the backup for chat checks and Ask only.
+- **Logged:** each call records its feature, provider, model, time taken, result and fallback, and each skipped ball the reason (no viewers, paused, a cap). Keys, passwords, prompts and chat text are never logged.
+- Only lines written live get the small **"Live AI"** tag. Saved AI lines have no tag, and template lines are tagged "Auto".
+
+**Measured locally (5 minutes, one viewer, Sat 26 Dec 2026):** 119 balls, each with exactly one line: 2 live, 117 saved, 0 template. Of 8 Gemini calls, 2 answered (about 1 to 1.5 s) and 6 timed out at the 2 s budget, which includes the database counting. The pause rule kicked in as designed. So with this model and this setup, **most wickets, fours and sixes get their saved line, not a live one.** The feed was never delayed. Details are in `docs/AI_USAGE.md`.
 
 **Security note: predictions can be cheated.** The match is simulated from seeds in a public repo, so someone who reads the code could predict balls. With a real data feed the outcomes wouldn't be known in advance, and the server would still lock picks when the over starts.
 
