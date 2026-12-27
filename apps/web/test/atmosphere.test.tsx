@@ -32,7 +32,7 @@ describe('SIX, FOUR and OUT moments on the scoreboard', () => {
     const ms = Number(/\.moment \{ animation: moment (\d+)ms ease-out forwards; \}/.exec(css)?.[1]);
     expect(ms).toBeGreaterThan(0);
     expect(ms).toBeLessThan(1500);
-    expect(css.split('\n').find((l) => l.startsWith('@keyframes moment '))).toMatch(/100% \{ opacity: 0; \} \}$/);
+    expect(css.split(/\r?\n/).find((l) => l.startsWith('@keyframes moment '))).toMatch(/100% \{ opacity: 0; \} \}$/);
     const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
     expect(reduced).toMatch(/\.moment \{ display: none; \}/);
   });

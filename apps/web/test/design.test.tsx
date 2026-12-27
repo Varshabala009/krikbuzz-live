@@ -10,7 +10,7 @@ import { score } from './helpers.js';
 
 const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
 const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
-const files = ['App.tsx', 'screens/MatchScreen.tsx', ...readdirSync(new URL('../src/components/', import.meta.url)).map((f) => `components/${f}`)];
+const files = ['App.tsx', 'screens/MatchScreen.tsx', 'screens/HomeScreen.tsx', 'screens/StatusScreen.tsx', ...readdirSync(new URL('../src/components/', import.meta.url)).map((f) => `components/${f}`)];
 
 // ---- an innings with the server's running score on every ball ----
 type Step = { runs?: number; wide?: boolean; out?: 'bowled' | 'runout'; bowler?: string; by?: string };
@@ -122,12 +122,13 @@ describe('one shared set of tokens', () => {
       /focus:bg-accent/, // the skip link, a main action
       /pick-selected border-accent bg-accent/, // the selected range
       /\$\{base\} bg-accent\/12 text-accent/, // the Live badge
+      /^\s*live: 'bg-accent\/12 text-accent',$/, // a live match on the home page
       /selected \? 'bg-accent'|selected \? 'text-accent'/, // the selected tab
       /enabled \? 'bg-accent\/12 text-accent'/, // the voice, switched on
       /text-sm text-accent">Listening/, // the mic, live
     ];
     for (const f of files) {
-      read(f).split('\n').forEach((line, i) => {
+      read(f).split(/\r?\n/).forEach((line, i) => {
         if (!/\b(bg|text|border|ring|outline|fill)-accent\b/.test(line)) return;
         expect(allowed.some((a) => a.test(line)), `${f}:${i + 1} uses green: ${line.trim().slice(0, 120)}`).toBe(true);
       });

@@ -33,7 +33,7 @@ export const MOMENT = { wicket: { text: 'OUT', cls: 'bg-wicket' }, six: { text: 
 
 const initials = (team: string) => team.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 3).toUpperCase();
 
-function TeamBadge({ name, tone }: { name: string; tone: 'a' | 'b' }) {
+export function TeamBadge({ name, tone }: { name: string; tone: 'a' | 'b' }) {
   return (
     <span className="inline-flex items-center gap-2">
       <span aria-hidden className={`inline-flex h-7 min-w-9 items-center justify-center rounded-sm px-1.5 text-xs font-bold text-on-fill ${tone === 'a' ? 'bg-team-a' : 'bg-team-b'}`}>{initials(name)}</span>
