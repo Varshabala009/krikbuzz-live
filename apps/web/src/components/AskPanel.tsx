@@ -114,13 +114,13 @@ export function AskPanel({ matchId, session, onJump, isLoaded }: { matchId: stri
           <input
             ref={input} id={`${id}-q`} value={question} maxLength={MAX_QUESTION} onChange={(e) => setQuestion(e.target.value)}
             placeholder="Who is the top scorer?" autoComplete="off"
-            className="min-h-11 min-w-0 flex-1 rounded-md border border-line bg-raised px-3 text-base placeholder:text-muted"
+            className="min-h-11 min-w-0 flex-1 rounded-md border border-line-strong bg-raised px-3 text-base placeholder:text-muted"
           />
           <button
             type="button" onClick={toggleMic} disabled={busy}
             aria-pressed={listening} aria-label={listening ? 'Stop listening' : 'Ask by voice'}
             title={listening ? 'Stop listening' : 'Ask by voice'}
-            className={`flex min-h-11 min-w-11 items-center justify-center rounded-md border ${listening ? 'border-wicket text-wicket' : 'border-line text-muted hover:text-primary'} disabled:cursor-not-allowed`}
+            className={`flex min-h-11 min-w-11 items-center justify-center rounded-md border ${listening ? 'border-wicket text-wicket' : 'border-line-strong text-muted hover:text-primary'} disabled:cursor-not-allowed`}
           >
             {listening ? <MicOff className="h-5 w-5" aria-hidden /> : <Mic className="h-5 w-5" aria-hidden />}
           </button>
@@ -130,7 +130,7 @@ export function AskPanel({ matchId, session, onJump, isLoaded }: { matchId: stri
         </form>
         <div className="mt-2 flex flex-wrap gap-2" aria-label="Example questions">
           {EXAMPLES.map((q) => (
-            <button key={q} type="button" onClick={() => void ask(q)} disabled={busy} className="min-h-11 rounded-full border border-line px-3 text-base text-muted transition-colors hover:border-accent/70 hover:bg-surface hover:text-primary active:bg-page">{q}</button>
+            <button key={q} type="button" onClick={() => void ask(q)} disabled={busy} className="min-h-11 rounded-full bg-raised px-3 text-sm text-muted transition-colors hover:bg-line hover:text-primary active:bg-page">{q}</button>
           ))}
         </div>
         {listening && <p role="status" className="mt-2 text-base text-accent">Listening… say your question. Tap the microphone again to stop.</p>}
@@ -152,24 +152,24 @@ export function AskPanel({ matchId, session, onJump, isLoaded }: { matchId: stri
 export function AnswerCard({ exchange: { question, reply, id }, onJump, isLoaded, speaker }: { exchange: Exchange } & Jump & Voice) {
   const mine = speaker && id !== undefined && speaker.current === id ? speaker.state : 'idle';
   return (
-    <li className={`rounded-xl border bg-raised p-3 transition-colors ${reply.kind === 'answer' ? 'border-line hover:border-muted/60' : 'border-warning'}`}>
+    <li className={`rounded-md p-3 transition-colors ${reply.kind === 'answer' ? 'bg-raised' : 'bg-warning/10'}`}>
       <p className="text-base text-muted">{question}</p>
       <p className="mt-1 text-base font-medium">{reply.answer}</p>
       {speaker && id !== undefined && (
         <div className="mt-1 flex gap-1" aria-label="Read this answer aloud">
           {mine === 'speaking' ? (
-            <button type="button" onClick={() => speaker.pause()} className="flex min-h-11 items-center gap-1 rounded-md px-2 text-[15px] text-accent hover:bg-surface"><Pause className="h-4 w-4" aria-hidden />Pause</button>
+            <button type="button" onClick={() => speaker.pause()} className="flex min-h-11 items-center gap-1 rounded-md px-2 text-sm text-primary hover:bg-surface"><Pause className="h-4 w-4" aria-hidden />Pause</button>
           ) : (
-            <button type="button" onClick={() => speaker.play(id, reply.answer)} className="flex min-h-11 items-center gap-1 rounded-md px-2 text-[15px] text-muted hover:bg-surface hover:text-primary"><Play className="h-4 w-4" aria-hidden />{mine === 'paused' ? 'Resume' : 'Read aloud'}</button>
+            <button type="button" onClick={() => speaker.play(id, reply.answer)} className="flex min-h-11 items-center gap-1 rounded-md px-2 text-sm text-muted hover:bg-surface hover:text-primary"><Play className="h-4 w-4" aria-hidden />{mine === 'paused' ? 'Resume' : 'Read aloud'}</button>
           )}
           {mine !== 'idle' && (
-            <button type="button" onClick={() => speaker.stop()} className="flex min-h-11 items-center gap-1 rounded-md px-2 text-[15px] text-muted hover:bg-surface hover:text-primary"><Square className="h-4 w-4" aria-hidden />Stop</button>
+            <button type="button" onClick={() => speaker.stop()} className="flex min-h-11 items-center gap-1 rounded-md px-2 text-sm text-muted hover:bg-surface hover:text-primary"><Square className="h-4 w-4" aria-hidden />Stop</button>
           )}
         </div>
       )}
       {reply.kind === 'answer' && (
-        <section className="mt-2 border-t border-line pt-2 text-[15px]" aria-label="How this was worked out">
-          <h4 className="font-semibold text-accent">How this was worked out</h4>
+        <section className="mt-2 border-t border-line pt-2 text-sm" aria-label="How this was worked out">
+          <h4 className="font-semibold text-info">How this was worked out</h4>
           {reply.scope && <p className="mt-1 text-muted">{reply.scope}</p>}
           {reply.computation && <p className="mt-1 text-muted">{reply.computation}</p>}
           {reply.evidence.length > 0 && (
@@ -191,7 +191,7 @@ export function AnswerCard({ exchange: { question, reply, id }, onJump, isLoaded
               })}
             </ul>
           )}
-          {reply.classifiedBy === 'ai' && <p className="mt-2 text-[13px] text-muted">AI only chose which question this is; the numbers were computed from the stored balls.</p>}
+          {reply.classifiedBy === 'ai' && <p className="mt-2 text-xs text-muted">AI only chose which question this is; the numbers were computed from the stored balls.</p>}
         </section>
       )}
     </li>

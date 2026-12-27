@@ -23,7 +23,7 @@ export function CatchUpCard({ caughtUp }: { caughtUp: FeedView['caughtUp'] }) {
   if (!caughtUp || hiddenAt === caughtUp.at) return null;
   const Icon = caughtUp.missing > 0 ? TriangleAlert : CheckCircle2;
   return (
-    <div role="status" className="flex items-center gap-2 border-b border-line bg-raised px-4 text-[15px]">
+    <div role="status" className="page-x flex items-center gap-2 bg-raised text-sm">
       <Icon className={`h-4 w-4 shrink-0 ${caughtUp.missing > 0 ? 'text-warning' : 'text-success'}`} aria-hidden />
       <p className="min-w-0 flex-1 py-2">{catchUpText(caughtUp)}</p>
       <button type="button" onClick={() => setHiddenAt(caughtUp.at)} aria-label="Dismiss" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:text-primary">

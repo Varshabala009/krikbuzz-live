@@ -5,7 +5,7 @@ export function Skeleton({ rows = 5, label }: { rows?: number; label: string }) 
   return (
     <div role="status" aria-label={label} className="space-y-3 p-4">
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="h-12 rounded-xl bg-raised motion-safe:animate-pulse" />
+        <div key={i} className="h-12 rounded-md bg-raised motion-safe:animate-pulse" />
       ))}
       <span className="sr-only">{label}</span>
     </div>
@@ -19,7 +19,7 @@ export function EmptyState({ title, children, action }: { title: string; childre
       <p className="font-semibold">{title}</p>
       {children && <div className="text-base text-muted">{children}</div>}
       {action && (
-        <button type="button" onClick={action.onClick} className="mt-1 min-h-11 rounded-md border border-accent px-4 font-semibold text-accent">
+        <button type="button" onClick={action.onClick} className="mt-1 min-h-11 rounded-md bg-raised px-4 font-semibold text-primary hover:bg-line">
           {action.label}
         </button>
       )}

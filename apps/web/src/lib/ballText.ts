@@ -70,3 +70,42 @@ export function chaseText(score: ScoreDto): string | null {
   const { runsNeeded, ballsLeft } = score.required;
   return `Need ${runsNeeded} from ${ballsLeft} ball${ballsLeft === 1 ? '' : 's'}`;
 }
+
+/** words that only lead into the score ("taking them to", "the score is", "to end the over at") */
+const LEAD_IN = new Set([
+  'making', 'make', 'makes', 'taking', 'take', 'takes', 'moving', 'move', 'moves', 'bringing', 'bring', 'brings',
+  'leaving', 'leave', 'leaves', 'pushing', 'push', 'pushes', 'lifting', 'lift', 'lifts', 'sending', 'send', 'sends',
+  'it', 'them', 'they', 'the', 'score', 'scores', 'total', 'totals', 'scoreboard', 'team', 'side', 'to', 'at', 'on', 'up', 'and',
+  'now', 'is', 'are', 'reads', 'read', 'stands', 'stand', 'stays', 'stay', 'remains', 'remain', 'with', 'for', 'of', 'in',
+  'onto', 'into', 'falls', 'wicket', 'jumps', 'jump', 'goes', 'go', 'climbs', 'climb', 'sits', 'sit', 'still',
+  'advances', 'advance', 'holds', 'hold', 'reaches', 'reach', 'rises', 'rise', 'ticks', 'tick', 'grows', 'increases',
+  'improves', 'edges', 'creeps', 'races', 'surges', 'settles', 'shows', 'as', 'while', 'keeping', 'keeps', 'keep',
+  'finishes', 'finish', 'ends', 'unchanged', 'steady',
+]);
+
+/**
+ * The commentary line as shown: the same words, without the ball's own score and the words that
+ * only lead into it ("Score is 62/2.", ", taking them to 62/2", "to end the over at 62/2"), which
+ * the scoreboard already shows. Display only: the stored line is never changed, and no other
+ * number is touched.
+ */
+export function withoutScore(text: string, score: Pick<ScoreDto, 'runs' | 'wickets'>): string {
+  const token = new RegExp(`(?<![\\d/])${score.runs}/${score.wickets}(?![\\d/])`);
+  const m = token.exec(text);
+  if (!m) return text;
+  let before = text.slice(0, m.index);
+  let after = text.slice(m.index + m[0].length).replace(/^\s+(?:after\s+\d+(?:\.\d)?\s+overs?|on the (?:score)?board|(?:remains|is|was|stays)(?: the (?:score|total))?|now)\b/i, '');
+  for (;;) {
+    before = before.replace(/[\s,;:\u2013-]+$/, '');
+    const w = /([A-Za-z']+)$/.exec(before);
+    if (!w || !LEAD_IN.has(w[1]!.toLowerCase())) break;
+    before = before.slice(0, w.index);
+  }
+  // a short clause still about the score ("score now firmly"): drop the whole clause
+  const clause = /(^|[,;.!?]\s*)([^,;.!?]*)$/.exec(before);
+  if (clause && /\b(score|total)\b/i.test(clause[2]!) && clause[2]!.trim().split(/\s+/).length <= 5) before = before.slice(0, clause.index + clause[1]!.length);
+  let out = `${before}${after}`.replace(/\s+([.!?,])/g, '$1').replace(/[,;:]+([.!?])/g, '$1').replace(/([.!?])[.,]+/g, '$1').replace(/,\s*$/, '').replace(/\s{2,}/g, ' ').trim();
+  if (!out) return text;
+  if (!/[.!?]$/.test(out)) out += '.';
+  return out;
+}

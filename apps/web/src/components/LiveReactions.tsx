@@ -22,6 +22,8 @@ interface Props {
   incoming: { id: number; counts: Record<string, unknown> } | null;
   /** changes when a four, six or wicket arrives live: the heart is highlighted for 3 s */
   highlightKey: number | null;
+  /** phone, Chat tab: the dock sits above the chat box as well as the tabs */
+  above?: 'chat' | null;
 }
 
 /**
@@ -30,10 +32,10 @@ interface Props {
  * above it for the other emojis, and a fixed layer where taps rise up the right edge. The layer
  * ignores taps and stops well below the score.
  */
-export function LiveReactions({ matchId, token, incoming, highlightKey }: Props) {
+export function LiveReactions({ matchId, token, incoming, highlightKey, above = null }: Props) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [open, setOpen] = useState(false);
-  const [glow, setGlow] = useState(false);
+  const [lit, setLit] = useState(false);
   const [still, setStill] = useState<Map<Reaction, number> | null>(null);
   const reduce = useRef(reducedMotion());
   const floats = useRef(new FloatQueue());
@@ -83,8 +85,8 @@ export function LiveReactions({ matchId, token, incoming, highlightKey }: Props)
 
   useEffect(() => {
     if (highlightKey === null) return;
-    setGlow(true);
-    const t = window.setTimeout(() => setGlow(false), HIGHLIGHT_MS);
+    setLit(true);
+    const t = window.setTimeout(() => setLit(false), HIGHLIGHT_MS);
     return () => window.clearTimeout(t);
   }, [highlightKey]);
 
@@ -142,7 +144,7 @@ export function LiveReactions({ matchId, token, incoming, highlightKey }: Props)
           the screen, never higher than the bottom of the scoreboard area */}
       {!reduce.current && (
         <div
-          ref={layer} aria-hidden data-floats className="reaction-layer pointer-events-none fixed right-0 z-30 w-28 overflow-hidden"
+          ref={layer} aria-hidden data-floats data-above={above ?? undefined} className="reaction-layer pointer-events-none fixed z-30 w-28 overflow-hidden"
           style={layerH === null ? undefined : { height: layerH, ['--layer-h' as string]: `${layerH}px` }}
         >
           {queue.items.map((f) => (
@@ -157,23 +159,23 @@ export function LiveReactions({ matchId, token, incoming, highlightKey }: Props)
         </div>
       )}
 
-      <div className="reaction-dock fixed right-3 z-40 flex flex-col items-center gap-2">
+      <div className="reaction-dock fixed z-40 flex flex-col items-center gap-2" data-above={above ?? undefined}>
         {reduce.current && still && still.size > 0 && (
-          <p className="tabular max-w-40 rounded-lg bg-surface/95 px-2 py-1 text-right text-[13px] text-muted" data-still-counts>{countsText(still)}</p>
+          <p className="tabular max-w-40 rounded-md bg-surface px-2 py-1 text-right text-xs text-muted" data-still-counts>{countsText(still)}</p>
         )}
         {queue.overflow > 0 && !reduce.current && (
-          <span aria-hidden className="tabular rounded-full bg-surface/95 px-2 text-[13px] text-primary">+{queue.overflow}</span>
+          <span aria-hidden className="tabular rounded-full bg-surface px-2 text-xs text-primary">+{queue.overflow}</span>
         )}
         <button
           ref={moreButton} type="button" aria-label="More reactions" aria-expanded={open} aria-controls={`${id}-picker`} onClick={() => setOpen((o) => !o)}
-          className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-surface/95 text-muted shadow-md shadow-page transition-colors hover:text-primary active:bg-page"
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-raised text-muted transition-colors hover:text-primary active:bg-page"
         >
           {open ? <X className="h-5 w-5" aria-hidden /> : <SmilePlus className="h-5 w-5" aria-hidden />}
         </button>
         <button
           type="button" aria-label="Send a heart. Hold to send more." {...pressProps('❤️')}
-          className={`flex h-14 w-14 select-none items-center justify-center rounded-full bg-wicket text-on-accent shadow-lg shadow-page transition-transform motion-safe:active:scale-90 ${glow ? 'react-glow ring-4 ring-boundary/70' : ''}`}
-          data-glow={glow || undefined}
+          className={`flex h-14 w-14 select-none items-center justify-center rounded-full bg-wicket text-on-fill transition-transform motion-safe:active:scale-90 ${lit ? 'outline-2 outline-offset-2 outline-boundary' : ''}`}
+          data-lit={lit || undefined}
         >
           <Heart className="h-7 w-7 fill-current" aria-hidden />
         </button>
@@ -181,16 +183,16 @@ export function LiveReactions({ matchId, token, incoming, highlightKey }: Props)
 
       {open && (
         <div
-          ref={picker} id={`${id}-picker`} role="dialog" aria-label="All reactions. Press Escape to close."
-          className="reaction-picker fixed right-3 z-40 max-h-[50vh] w-[min(20rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-line bg-surface p-2 shadow-lg shadow-page"
+          ref={picker} id={`${id}-picker`} role="dialog" aria-label="All reactions. Press Escape to close." data-above={above ?? undefined}
+          className="reaction-picker fixed z-40 max-h-[50vh] w-[min(20rem,calc(100vw-1.5rem))] overflow-y-auto rounded-md bg-raised p-2"
         >
           {REACTION_GROUPS.map((g) => (
             <section key={g.name} aria-label={g.name} className="mb-1">
-              <h3 className="px-1 text-[13px] font-semibold text-muted">{g.name}</h3>
+              <h3 className="px-1 text-xs font-semibold text-muted">{g.name}</h3>
               <div className="flex flex-wrap">
                 {g.emojis.map((e) => (
                   <button key={e} type="button" aria-label={`React ${REACTION_LABELS[e]}`} title={REACTION_LABELS[e]} {...pressProps(e)}
-                    className="flex h-11 w-11 select-none items-center justify-center rounded-full text-2xl transition-colors hover:bg-raised active:bg-page">
+                    className="flex h-11 w-11 select-none items-center justify-center rounded-full text-2xl transition-colors hover:bg-line active:bg-page">
                     <span aria-hidden>{e}</span>
                   </button>
                 ))}

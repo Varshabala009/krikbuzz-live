@@ -64,10 +64,13 @@ describe('hover, focus and pressed states', () => {
     const plain = renderToStaticMarkup(<BallRow ball={ball(1)} isNew={false} />);
     const six = renderToStaticMarkup(<BallRow ball={ball(2, { batterRuns: 6 })} isNew={false} />);
     const out = renderToStaticMarkup(<BallRow ball={ball(3, { wicket: { kind: 'bowled', playerOut: 'X', newBatter: 'Y' } } as never)} isNew={false} />);
+    const four = renderToStaticMarkup(<BallRow ball={ball(4, { batterRuns: 4 })} isNew={false} />);
     expect(plain).toContain('hover:bg-raised/70');
     expect(six).toContain('hover:bg-boundary/15');
-    expect(out).toContain('hover:bg-wicket/12');
-    for (const h of [plain, six, out]) expect(h).toContain(ROW_HOVER);
+    expect(out).toContain('hover:bg-wicket/16');
+    expect(four).toContain('hover:bg-four/15');
+    for (const h of [plain, six, out, four]) expect(h).toContain(ROW_HOVER);
+    for (const h of [plain, six, out, four]) expect(h, 'no green in feed rows').not.toMatch(/\b(bg|text|border)-accent/);
     expect(ROW_HOVER).toContain('motion-safe:hover:-translate-y-px'); // the lift is off under reduced motion
     expect(ROW_HOVER).not.toMatch(/\b(p|m|h|w|border)-/); // transform and colour only: no layout shift
     const feed = renderToStaticMarkup(<Feed balls={[ball(1)]} newestSeq={0} />);
@@ -76,8 +79,10 @@ describe('hover, focus and pressed states', () => {
 
   it('the side panels hover per item, never the whole panel; a selected pick differs from a hovered one', () => {
     const predict = src('PredictPanel.tsx');
-    expect(predict).toContain("selected ? 'pick-selected border-accent bg-accent text-on-accent' : 'border-line bg-surface hover:border-accent/70 hover:bg-raised active:bg-page'");
-    expect(src('ChatPanel.tsx')).toContain('<li key={m.id} className="px-3 py-2 transition-colors hover:bg-surface">');
+    // selected is green; hovering an unselected one only shades it, never green
+    expect(predict).toContain("selected ? 'pick-selected border-accent bg-accent text-on-accent' : 'border-line-strong bg-surface hover:bg-raised active:bg-page'");
+    expect(src('ChatPanel.tsx')).toContain('<li key={m.id} className="px-4 py-2 transition-colors hover:bg-raised">');
+    for (const f of ['PredictPanel.tsx', 'ChatPanel.tsx', 'AskPanel.tsx', 'LeaderboardPanel.tsx']) expect(src(f), f).not.toMatch(/hover:[a-z-]*accent/);
     expect(src('LeaderboardPanel.tsx')).toMatch(/<tr key=\{r\.userId\} className=\{`[^`]*hover:bg-raised/);
     expect(src('AskPanel.tsx')).toMatch(/text-left transition-colors hover:bg-surface active:bg-page/);
     for (const f of ['PredictPanel.tsx', 'ChatPanel.tsx', 'AskPanel.tsx', 'LeaderboardPanel.tsx']) {

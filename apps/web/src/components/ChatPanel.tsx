@@ -63,11 +63,14 @@ export function ChatPanel({ matchId, session, live, reloadKey, onSignIn }: Props
   };
 
   return (
-    <div className="flex flex-col p-4">
-      <h3 id={`${id}-chat`} className="text-base font-semibold">Fan chat</h3>
-      <p className="mt-1 text-base text-muted">Messages are checked before anyone sees them. 5 messages per 10 seconds.</p>
+    <div className="flex flex-col lg:min-h-0 lg:flex-1">
+      <div className="px-4 pt-4">
+        <h3 id={`${id}-chat`} className="text-base font-semibold">Fan chat</h3>
+        <p className="mt-0.5 text-sm text-muted">Messages are checked before anyone sees them. 5 messages per 10 seconds.</p>
+      </div>
 
-      <div className="mt-3 max-h-[50vh] min-h-40 overflow-y-auto rounded-xl border border-line bg-raised lg:max-h-[420px]">
+      {/* the messages scroll on their own on a wide screen; the box below stays at the panel's bottom */}
+      <div className="mt-2 min-h-40 lg:scroll-own lg:min-h-0 lg:flex-1" data-scroll="chat">
         {history.loading && !history.data ? (
           <Skeleton rows={3} label="Loading chat" />
         ) : history.error && !history.data ? (
@@ -80,9 +83,9 @@ export function ChatPanel({ matchId, session, live, reloadKey, onSignIn }: Props
           // a log, but not read aloud as it arrives: a busy chat would drown the score announcements
           <ol ref={list} role="log" aria-live="off" aria-labelledby={`${id}-chat`} className="divide-y divide-line">
             {messages.map((m) => (
-              <li key={m.id} className="px-3 py-2 transition-colors hover:bg-surface">
-                <p className="text-[13px] text-muted">
-                  <span className={`font-semibold ${m.userId === session?.user.id ? 'text-accent' : 'text-primary'}`}>{m.userId === session?.user.id ? 'You' : m.name}</span>
+              <li key={m.id} className="px-4 py-2 transition-colors hover:bg-raised">
+                <p className="text-xs text-muted">
+                  <span className="font-semibold text-primary">{m.userId === session?.user.id ? 'You' : m.name}</span>
                   {' · '}<time dateTime={m.createdAt}>{time(m.createdAt)}</time>
                 </p>
                 <p className="break-words text-base">{m.text}</p>
@@ -93,25 +96,31 @@ export function ChatPanel({ matchId, session, live, reloadKey, onSignIn }: Props
       </div>
 
       {!session ? (
-        <button type="button" onClick={onSignIn} className="mt-3 min-h-11 w-full rounded-md bg-accent font-semibold text-on-accent">Sign in to chat</button>
+        <div className="sticky bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] bg-surface p-4 lg:static">
+          <button type="button" onClick={onSignIn} className="min-h-11 w-full rounded-md bg-accent font-semibold text-on-accent">Sign in to chat</button>
+        </div>
       ) : (
         <>
-          <form onSubmit={submit} className="mt-3 flex gap-2">
-            <label htmlFor={`${id}-input`} className="sr-only">Message</label>
-            <input
-              ref={input} id={`${id}-input`} value={draft} maxLength={CHAT_MAX_LENGTH} onChange={(e) => setDraft(e.target.value)}
-              placeholder="Say something about the match" autoComplete="off" aria-describedby={`${id}-status`}
-              className="min-h-11 min-w-0 flex-1 rounded-md border border-line bg-raised px-3 text-base placeholder:text-muted"
-            />
-            <button type="submit" disabled={busy || !draft.trim()} className="min-h-11 rounded-md bg-accent px-4 font-semibold text-on-accent disabled:cursor-not-allowed disabled:bg-raised disabled:text-muted">
-              {busy ? 'Sending…' : 'Send'}
-            </button>
-          </form>
-          <p id={`${id}-status`} role="status" className={`mt-2 min-h-5 text-base ${status?.kind === 'error' ? 'text-error' : 'text-muted'}`}>{status?.text ?? ''}</p>
-          <div className="mt-1 flex flex-wrap gap-2" aria-label="Quick messages">
+          {/* quick messages: one row that scrolls sideways, so the box keeps its place */}
+          <div className="flex gap-2 overflow-x-auto overscroll-x-contain border-t border-line px-4 pt-2" aria-label="Quick messages">
             {PRESET_PHRASES.slice(0, 6).map((p) => (
-              <button key={p} type="button" disabled={busy} onClick={() => void send(p, false)} className="min-h-11 rounded-full border border-line px-3 text-base text-muted transition-colors hover:border-accent/70 hover:bg-surface hover:text-primary active:bg-page">{p}</button>
+              <button key={p} type="button" disabled={busy} onClick={() => void send(p, false)} className="min-h-11 shrink-0 whitespace-nowrap rounded-full bg-raised px-3 text-sm text-muted transition-colors hover:bg-line hover:text-primary active:bg-page">{p}</button>
             ))}
+          </div>
+          {/* the chat box: fixed height (the heart is placed above it on a phone), pinned at the bottom */}
+          <div className="sticky bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] h-[var(--composer-h)] shrink-0 bg-surface px-4 pt-2 lg:static" data-composer>
+            <form onSubmit={submit} className="flex gap-2">
+              <label htmlFor={`${id}-input`} className="sr-only">Message</label>
+              <input
+                ref={input} id={`${id}-input`} value={draft} maxLength={CHAT_MAX_LENGTH} onChange={(e) => setDraft(e.target.value)}
+                placeholder="Say something about the match" autoComplete="off" aria-describedby={`${id}-status`}
+                className="min-h-11 min-w-0 flex-1 rounded-md border border-line-strong bg-raised px-3 text-base placeholder:text-muted"
+              />
+              <button type="submit" disabled={busy || !draft.trim()} className="min-h-11 rounded-md bg-accent px-4 font-semibold text-on-accent disabled:cursor-not-allowed disabled:bg-raised disabled:text-muted">
+                {busy ? 'Sending…' : 'Send'}
+              </button>
+            </form>
+            <p id={`${id}-status`} role="status" className={`mt-1 truncate text-sm ${status?.kind === 'error' ? 'text-error' : 'text-muted'}`} title={status?.text}>{status?.text ?? ''}</p>
           </div>
         </>
       )}

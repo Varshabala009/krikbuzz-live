@@ -55,7 +55,7 @@ export function BottomSheet({ open, title, onClose, children }: Props) {
   return (
     <div className="fixed inset-0 z-30 flex items-end justify-center">
       <button type="button" aria-label="Close" tabIndex={-1} className="absolute inset-0 bg-page/70" onClick={onClose} />
-      <div ref={panel} role="dialog" aria-modal="true" aria-labelledby="sheet-title" className="relative max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-line bg-surface p-4 pb-6">
+      <div ref={panel} role="dialog" aria-modal="true" aria-labelledby="sheet-title" className="relative max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-t-md bg-surface p-4 pb-6">
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-line" aria-hidden />
         <div className="mb-3 flex items-center justify-between">
           <h2 id="sheet-title" className="text-lg font-semibold">{title}</h2>

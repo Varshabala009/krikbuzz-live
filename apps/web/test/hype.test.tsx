@@ -136,13 +136,18 @@ describe('wording and display', () => {
     }
   });
 
-  it('bold accent text with a small icon, under the ball\'s own line, never labelled AI', () => {
+  it('bold amber text with a small icon, under the ball\'s own line, never green, never labelled AI', () => {
     const b = play(['1', '4', '6']);
     b[2] = { ...b[2]!, commentary: { text: 'Saved AI line.', source: 'ai' } };
     const html = renderToStaticMarkup(<Feed balls={b} newestSeq={0} />);
     const row = html.slice(html.indexOf('id="ball-3"'), html.indexOf('</li>', html.indexOf('id="ball-3"')));
     expect(row.indexOf('Saved AI line.')).toBeLessThan(row.indexOf('data-hype'));
-    expect(row).toMatch(/<p class="mt-1 flex items-center gap-1\.5 text-\[15px\] font-bold text-accent" data-hype="two_boundaries"><svg/);
+    expect(row).toMatch(/<p class="mt-1 flex items-center gap-1\.5 font-bold text-boundary text-(sm|base)" data-hype="two_boundaries"><svg/);
+    expect(row.slice(row.indexOf('data-hype') - 80, row.indexOf('data-hype'))).not.toContain('accent'); // green is only for live, selected and main buttons
+    // a hype line under an older, quiet row too
+    const older = renderToStaticMarkup(<Feed balls={[...b, play(['1', '4', '6', '0'])[3]!]} newestSeq={0} />);
+    const r3 = older.slice(older.indexOf('id="ball-3"'), older.indexOf('</li>', older.indexOf('id="ball-3"')));
+    expect(r3).toMatch(/class="mt-1 flex items-center gap-1\.5 font-bold text-boundary text-sm" data-hype="two_boundaries"/);
     const hype = row.slice(row.indexOf('data-hype'));
     expect(hype).not.toMatch(/\bAI\b/);
   });

@@ -59,7 +59,7 @@ export function AuthSheet({ open, onClose, onSignedIn, reason }: Props) {
       <label htmlFor={`${id}-${key}`} className="mb-1 block text-base font-medium">{label}</label>
       <input
         id={`${id}-${key}`}
-        className="min-h-11 w-full rounded-md border border-line bg-raised px-3 text-[16px] text-primary"
+        className="min-h-11 w-full rounded-md border border-line-strong bg-raised px-3 text-base text-primary"
         aria-invalid={problems[key] ? true : undefined}
         aria-describedby={problems[key] ? `${id}-${key}-error` : undefined}
         {...input}
@@ -84,7 +84,7 @@ export function AuthSheet({ open, onClose, onSignedIn, reason }: Props) {
         {mode === 'signup' ? 'Already have an account?' : 'New here?'}{' '}
         <button
           type="button"
-          className="min-h-11 font-semibold text-accent underline"
+          className="min-h-11 font-semibold text-info underline"
           onClick={() => {
             setMode(mode === 'signup' ? 'login' : 'signup');
             setProblems({});

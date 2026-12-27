@@ -24,7 +24,7 @@ interface Props {
 /** Over numbers are zero-based in the API; people count overs from 1. */
 const overName = (o: { over: number }) => `over ${o.over + 1}`;
 const STAKE = `${EXACT_POINTS} points for the right range, ${ADJACENT_POINTS} for the one next to it`;
-const card = 'rounded-xl border border-line bg-raised p-3';
+const card = 'rounded-md bg-raised p-3';
 
 /** The prediction card: open → saved → locked → scored or void, all from server state. */
 export function PredictPanel({ matchId, session, overKey, balls, live, onSignIn }: Props) {
@@ -72,8 +72,8 @@ export function PredictPanel({ matchId, session, overKey, balls, live, onSignIn 
       {finished && <ResultCard pick={finished} rank={myRank} total={board.data?.leaderboard.length ?? null} />}
 
       {locked && (
-        <section className={`${card} border-accent`} aria-labelledby={`${id}-locked`}>
-          <p id={`${id}-locked`} className="flex items-center gap-2 font-semibold"><Lock className="h-4 w-4 text-accent" aria-hidden /> Locked: {locked.bucket} for {overName(locked)}</p>
+        <section className={card} aria-labelledby={`${id}-locked`}>
+          <p id={`${id}-locked`} className="flex items-center gap-2 font-semibold"><Lock className="h-4 w-4 text-muted" aria-hidden /> Locked: {locked.bucket} for {overName(locked)}</p>
           {(() => {
             const progress = lockedProgress(locked, latest, live);
             return <p className="tabular mt-1 text-base" aria-live="polite">{progress ? trackerText(locked.bucket, progress) : 'Over in progress. Totals update after each ball.'}</p>;
@@ -93,28 +93,28 @@ export function PredictPanel({ matchId, session, overKey, balls, live, onSignIn 
       ) : !target ? (
         <section className={card}>
           <p className="text-base">No over is open for picks right now.</p>
-          <p className="mt-1 text-[15px] text-muted">The next one opens as soon as the current over starts. {STAKE}.</p>
+          <p className="mt-1 text-sm text-muted">The next one opens as soon as the current over starts. {STAKE}.</p>
         </section>
       ) : saved ? (
         <section className={card} aria-labelledby={`${id}-saved`}>
-          <p id={`${id}-saved`} className="flex items-center gap-2 font-semibold"><CheckCircle2 className="h-5 w-5 text-accent" aria-hidden /> Saved: {saved.bucket} for {overName(saved)}</p>
-          <p className="mt-1 text-[15px] text-muted">{lockText(target, latest, live)}. One pick per over, so it cannot be changed.</p>
+          <p id={`${id}-saved`} className="flex items-center gap-2 font-semibold"><CheckCircle2 className="h-5 w-5 text-muted" aria-hidden /> Saved: {saved.bucket} for {overName(saved)}</p>
+          <p className="mt-1 text-sm text-muted">{lockText(target, latest, live)}. One pick per over, so it cannot be changed.</p>
         </section>
       ) : (
         <form onSubmit={(e) => void submit(e)} className={card}>
           <fieldset>
             <legend className="text-base font-semibold">Runs in {overName(target)}</legend>
-            <p className="text-[15px] text-muted">{lockText(target, latest, live)} · {STAKE}</p>
+            <p className="text-sm text-muted">{lockText(target, latest, live)} · {STAKE}</p>
             <div className="mt-3 grid grid-cols-3 gap-2">
               {BUCKETS.map((b) => {
                 const selected = choice === b;
                 const Icon = selected ? CheckCircle2 : Circle;
                 return (
-                  <label key={b} className={`flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 px-1 text-center has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus ${selected ? 'pick-selected border-accent bg-accent text-on-accent' : 'border-line bg-surface hover:border-accent/70 hover:bg-raised active:bg-page'} transition-colors`}>
+                  <label key={b} className={`flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border-2 px-1 text-center has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus ${selected ? 'pick-selected border-accent bg-accent text-on-accent' : 'border-line-strong bg-surface hover:bg-raised active:bg-page'} transition-colors`}>
                     <input type="radio" name={`${id}-bucket`} value={b} checked={selected} onChange={() => setChoice(b)} className="sr-only" />
                     <Icon className="h-5 w-5" aria-hidden />
                     <span className="tabular text-xl font-bold leading-none">{b}</span>
-                    <span className="text-[13px]">{selected ? 'Selected' : 'runs'}</span>
+                    <span className="text-xs">{selected ? 'Selected' : 'runs'}</span>
                   </label>
                 );
               })}
@@ -131,10 +131,10 @@ export function PredictPanel({ matchId, session, overKey, balls, live, onSignIn 
       {session && mine.error && !mine.data && <ErrorState title="Could not load your picks" message={mine.error} onRetry={mine.reload} />}
       {session && mine.data && (
         picks.length === 0 ? (
-          <p className="text-[15px] text-muted">No picks yet. Choose a range above; it locks when the over starts and is scored when it ends.</p>
+          <p className="text-sm text-muted">No picks yet. Choose a range above; it locks when the over starts and is scored when it ends.</p>
         ) : (
           <>
-            <p className="tabular text-[15px] text-muted">Your total: <span className="font-semibold text-primary">{mine.data.totalPoints} points</span> from {picks.length} pick{picks.length === 1 ? '' : 's'}</p>
+            <p className="tabular text-sm text-muted">Your total: <span className="font-semibold text-primary">{mine.data.totalPoints} points</span> from {picks.length} pick{picks.length === 1 ? '' : 's'}</p>
             <RecentForm picks={picks} />
           </>
         )
@@ -144,10 +144,10 @@ export function PredictPanel({ matchId, session, overKey, balls, live, onSignIn 
 }
 
 const FORM_STYLE = {
-  exact: { text: 'Right', cls: 'border-accent text-accent' },
-  near: { text: 'Close', cls: 'border-boundary text-boundary' },
-  miss: { text: 'Miss', cls: 'border-line text-muted' },
-  void: { text: 'Void', cls: 'border-line text-muted' },
+  exact: { text: 'Right', cls: 'bg-surface text-info' },
+  near: { text: 'Close', cls: 'bg-surface text-boundary' },
+  miss: { text: 'Miss', cls: 'bg-surface text-muted' },
+  void: { text: 'Void', cls: 'bg-surface text-muted' },
 } as const;
 
 /** The last 5 finished picks and accuracy, from the fan's real saved picks. */
@@ -156,16 +156,16 @@ export function RecentForm({ picks }: { picks: readonly MyPredictionDto[] }) {
   if (form.last5.length === 0) return null;
   return (
     <section className={card} aria-label="Your recent picks">
-      <h3 className="text-[15px] font-semibold">Your last {form.last5.length === 1 ? 'result' : `${form.last5.length} results`}</h3>
+      <h3 className="text-sm font-semibold">Your last {form.last5.length === 1 ? 'result' : `${form.last5.length} results`}</h3>
       <ol className="mt-2 flex flex-wrap gap-1.5">
         {form.last5.map((r) => (
-          <li key={r.id} className={`tabular rounded-md border px-2 py-1 text-[13px] transition-colors hover:bg-surface ${FORM_STYLE[r.result].cls}`} title={`${r.label}: picked ${r.bucket}${r.overRuns === null ? '' : `, it scored ${r.overRuns}`}`}>
+          <li key={r.id} className={`tabular rounded-sm px-2 py-1 text-xs transition-colors hover:bg-line ${FORM_STYLE[r.result].cls}`} title={`${r.label}: picked ${r.bucket}${r.overRuns === null ? '' : `, it scored ${r.overRuns}`}`}>
             <span className="font-semibold">{FORM_STYLE[r.result].text}</span> <span className="text-muted">{r.bucket}{r.overRuns === null ? '' : ` → ${r.overRuns}`}</span>
             <span className="sr-only">, {r.label}{r.points !== null ? `, ${r.points} points` : ''}</span>
           </li>
         ))}
       </ol>
-      <p className="tabular mt-2 text-[15px] text-muted">
+      <p className="tabular mt-2 text-sm text-muted">
         {form.accuracy === null ? 'No scored picks yet (void overs do not count).'
           : <>Accuracy: <span className="font-semibold text-primary">{form.accuracy}%</span>, the right range in {form.exact} of {form.scored} scored pick{form.scored === 1 ? '' : 's'}{picks.length >= 20 ? ' (your latest 20 picks)' : ''}.</>}
       </p>
@@ -179,7 +179,7 @@ function ResultCard({ pick, rank, total }: { pick: MyPredictionDto; rank: { rank
     return (
       <section className={card}>
         <p className="flex items-center gap-2 font-semibold"><Ban className="h-4 w-4 text-muted" aria-hidden /> Void: {overName(pick)}</p>
-        <p className="mt-1 text-[15px] text-muted">The over was cut short, so no points either way.</p>
+        <p className="mt-1 text-sm text-muted">The over was cut short, so no points either way.</p>
       </section>
     );
   }
@@ -188,11 +188,11 @@ function ResultCard({ pick, rank, total }: { pick: MyPredictionDto; rank: { rank
     <section className={card}>
       <p className="flex items-center gap-2 font-semibold"><Trophy className="h-4 w-4 text-boundary" aria-hidden /> Scored: {overName(pick)}</p>
       <p className="tabular mt-1 text-base">
-        You picked {pick.bucket}; it scored {pick.overRuns ?? '?'}. <span className={`font-semibold ${won > 0 ? 'text-accent' : 'text-muted'}`}>{won > 0 ? `+${won} points` : 'No points'}</span>
+        You picked {pick.bucket}; it scored {pick.overRuns ?? '?'}. <span className={`font-semibold ${won > 0 ? 'text-primary' : 'text-muted'}`}>{won > 0 ? `+${won} points` : 'No points'}</span>
       </p>
       {/* the leaderboard lists only the top entries, so no "of N"; no movement: no history is kept */}
-      {rank ? <p className="tabular text-[15px] text-muted">Leaderboard position: #{rank.rank}</p>
-        : total !== null && <p className="text-[15px] text-muted">Not in the leaderboard's top {total} yet.</p>}
+      {rank ? <p className="tabular text-sm text-muted">Leaderboard position: #{rank.rank}</p>
+        : total !== null && <p className="text-sm text-muted">Not in the leaderboard's top {total} yet.</p>}
     </section>
   );
 }
