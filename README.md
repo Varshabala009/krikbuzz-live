@@ -34,7 +34,7 @@ npm run start:local       # reads .env, applies migrations, starts the simulator
 curl http://localhost:3000/api/health   # {"status":"ok"}
 ```
 
-Open http://localhost:3000 for the web app: the server serves `apps/web/dist`, built by `npm run build`. To work on the UI with hot reload, keep the server running and also run `npm run dev -w @krikbuzz/web`, then open http://localhost:5173. It forwards `/api` and `/ws` to port 3000.
+Open http://localhost:3000 for the web app: the server serves `apps/web/dist`, built by `npm run build`. The site address opens Home (a welcome with Sign in and Create account, or "Choose a match" once signed in); the live match is at `/match/demo`, and `/status` checks the server, the live feed and the last ball. The old `/home` address is sent to `/`. To work on the UI with hot reload, keep the server running and also run `npm run dev -w @krikbuzz/web`, then open http://localhost:5173. It forwards `/api` and `/ws` to port 3000.
 
 `npm start` reads **only** the process environment and never a `.env` file. That is what the host runs. `npm run start:local` is the same server with `.env` loaded first.
 
@@ -209,7 +209,6 @@ Stated plainly, so nobody has to find it out:
   - Redis fan-out across two instances (G1);
   - the innings summary (G2);
   - the catch-up card;
-  - a `/status` page;
   - the PWA offline scorecard;
   - push notifications;
   - voice Ask;

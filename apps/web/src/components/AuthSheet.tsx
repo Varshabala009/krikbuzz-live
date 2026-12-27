@@ -1,5 +1,5 @@
 import type { AuthResponse } from '@krikbuzz/shared';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { ComponentProps, FormEvent } from 'react';
 import { api, ApiError } from '../lib/api.js';
 import { BottomSheet } from './BottomSheet.js';
@@ -8,11 +8,13 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onSignedIn: (auth: AuthResponse) => void;
+  /** which form it opens on; the link at the bottom still switches */
+  startMode?: Mode;
   /** why the sheet opened, e.g. "Sign in to predict" */
   reason?: string;
 }
 
-type Mode = 'login' | 'signup';
+export type Mode = 'login' | 'signup';
 
 /** The server's checks are the real ones; these only save a round trip for obvious slips. */
 function localProblems(mode: Mode, name: string, email: string, password: string): Partial<Record<'name' | 'email' | 'password', string>> {
@@ -24,8 +26,10 @@ function localProblems(mode: Mode, name: string, email: string, password: string
 }
 
 /** Sign up or log in, in a bottom sheet so the live score stays visible. */
-export function AuthSheet({ open, onClose, onSignedIn, reason }: Props) {
-  const [mode, setMode] = useState<Mode>('signup');
+export function AuthSheet({ open, onClose, onSignedIn, reason, startMode = 'signup' }: Props) {
+  const [mode, setMode] = useState<Mode>(startMode);
+  // "Sign in" opens it on Log in, "Create account" on Sign up
+  useEffect(() => { if (open) setMode(startMode); }, [open, startMode]);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

@@ -2,13 +2,15 @@ import { readFileSync } from 'node:fs';
 import type { MatchDto, SnapshotDto } from '@krikbuzz/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { App } from '../src/App.js';
+import { afterSignOut, App } from '../src/App.js';
+import { AuthSheet } from '../src/components/AuthSheet.js';
 import { ApiError } from '../src/lib/api.js';
 import { cardStatus } from '../src/lib/matchCard.js';
-import { DEFAULT_MATCH, matchHref, routeOf } from '../src/lib/route.js';
+import { canonicalPath, DEFAULT_MATCH, HOME_HREF, matchHref, routeOf } from '../src/lib/route.js';
 import { ageText, FEED_ANSWER_MS, FEED_QUIET_MS, feedCheck, healthCheck, lastBallCheck, STATE_WORD } from '../src/lib/status.js';
 import type { FeedObserved } from '../src/lib/status.js';
-import { HomeScreen, loadCards, MatchCard } from '../src/screens/HomeScreen.js';
+import { guestCards, HomeScreen, loadCards, MatchCard, Welcome } from '../src/screens/HomeScreen.js';
+import type { Session } from '../src/lib/session.js';
 import { CheckRow, StatusScreen } from '../src/screens/StatusScreen.js';
 import { score } from './helpers.js';
 
@@ -17,22 +19,34 @@ const match = (over: Partial<MatchDto> = {}): MatchDto => ({ id: 'demo', title: 
 const snapshot = (over: Partial<SnapshotDto> = {}): SnapshotDto => ({ ...match(), oldestSeq: 1, score: score(62, 40, { wickets: 2 }), ...over });
 
 describe('addresses', () => {
-  it('the site address still opens the live match directly', () => {
-    expect(routeOf('/')).toEqual({ page: 'match', matchId: DEFAULT_MATCH });
-    expect(routeOf('')).toEqual({ page: 'match', matchId: DEFAULT_MATCH });
-    expect(matchHref(DEFAULT_MATCH)).toBe('/');
+  it('the site address opens Home; the live match opens at /match/demo', () => {
+    expect(routeOf('/')).toEqual({ page: 'home' });
+    expect(routeOf('')).toEqual({ page: 'home' });
+    expect(HOME_HREF).toBe('/');
+    expect(routeOf('/match/demo')).toEqual({ page: 'match', matchId: DEFAULT_MATCH });
+    expect(matchHref(DEFAULT_MATCH)).toBe('/match/demo');
   });
-  it('/home, /status and /match/<id>; anything else is "not found", never a guess', () => {
+  it('/home keeps working: it shows Home and is replaced by "/" in the address bar', () => {
     expect(routeOf('/home')).toEqual({ page: 'home' });
     expect(routeOf('/home/')).toEqual({ page: 'home' });
+    expect(canonicalPath('/home')).toBe('/');
+    expect(canonicalPath('/home/')).toBe('/');
+    for (const p of ['/', '/status', '/match/demo']) expect(canonicalPath(p)).toBe(p); // nothing else moves
+    expect(src('App.tsx')).toContain("history.replaceState(history.state, '', to + location.search + location.hash)"); // replace, not push: Back never returns to /home
+  });
+  it('/status and /match/<id> by address, so a refresh stays on the page; anything else is "not found"', () => {
     expect(routeOf('/status')).toEqual({ page: 'status' });
     expect(routeOf('/match/final-2')).toEqual({ page: 'match', matchId: 'final-2' });
     expect(matchHref('final-2')).toBe('/match/final-2');
     for (const p of ['/admin', '/match/', '/match/a/b', '/match/<x>']) expect(routeOf(p), p).toEqual({ page: 'missing' });
+    expect(src('App.tsx')).toContain("const here = (): Route => routeOf(typeof location === 'undefined' ? '/' : location.pathname);");
   });
   it('the server sends the app for these page addresses (its fallback covers any page outside /api and /ws)', () => {
     const fallback = readFileSync(new URL('../../server/src/webApp.ts', import.meta.url), 'utf8');
     expect(fallback).toContain("if (url === '/api' || url.startsWith('/api/') || url.startsWith('/ws')) return false;");
+    // index.html is always checked again, so no browser keeps the old start page (there is no service worker)
+    expect(fallback).toContain("'no-cache'");
+    expect(src('main.tsx')).not.toMatch(/serviceWorker/);
   });
 });
 
@@ -42,9 +56,11 @@ describe('the top bar', () => {
   const bar = (page: 'home' | 'status') => renderToStaticMarkup(<App route={{ page }} />);
   it('small Home and Status links, plain links that work on a phone, 44 px tall, with the current page marked', () => {
     const out = bar('home');
-    expect(out).toMatch(/<a href="\/home" aria-current="page" class="flex min-h-11 items-center rounded-md px-2 text-sm/);
+    expect(out).toMatch(/<a href="\/" aria-current="page" class="flex min-h-11 items-center rounded-md px-2 text-sm/);
     expect(out).toMatch(/<a href="\/status" class="flex min-h-11 items-center rounded-md px-2 text-sm/);
-    expect(out).toContain('<a href="/" class="flex min-h-11 items-center whitespace-nowrap font-semibold">Krikbuzz Live</a>');
+    // the name goes Home
+    expect(out).toContain('<a href="/" class="flex min-h-11 items-center whitespace-nowrap font-semibold" aria-current="page">Krikbuzz Live</a>');
+    expect(bar('status')).toContain('<a href="/" class="flex min-h-11 items-center whitespace-nowrap font-semibold">Krikbuzz Live</a>');
     expect(bar('status')).toMatch(/<a href="\/status" aria-current="page"/);
     // the phone keeps room for them: the sign-in word is read out but only shown from sm up
     expect(out).toContain('<span class="sr-only sm:not-sr-only">Sign in</span>');
@@ -82,7 +98,8 @@ describe('home', () => {
     expect(out).toContain('Live · Innings 1');
     expect(out).toContain('Simulated match');
     expect(out).toContain('3 watching');
-    expect(out).toMatch(/<a href="\/" class="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-accent px-4 font-semibold text-on-accent">Open <span class="sr-only">Coastal Comets vs Highland Hawks<\/span>/);
+    expect(out).toMatch(/<a href="\/match\/demo" class="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-accent px-4 font-semibold text-on-accent">Open match <span class="sr-only">Coastal Comets vs Highland Hawks<\/span>/);
+    expect(renderToStaticMarkup(<MatchCard card={{ match: match(), snapshot: snapshot(), failed: false }} action="Watch as guest" />)).toContain('>Watch as guest <span class="sr-only">');
   });
 
   it('a card with no score says so, and never invents one', () => {
@@ -163,5 +180,90 @@ describe('status: real checks only, and "Unknown" when something cannot be check
     const out = renderToStaticMarkup(<StatusScreen />);
     for (const name of ['Server health', 'Live feed connection', 'Last ball']) expect(out).toContain(name);
     expect(out).not.toContain('>OK<'); // nothing has been checked yet on first paint
+  });
+});
+
+describe('the flows', () => {
+  const me: Session = { token: 't', user: { id: 7, email: 'a@example.test', name: 'Asha', role: 'fan' } };
+  const card = (id: string) => ({ match: match({ id, title: `${id} A vs ${id} B` }), snapshot: snapshot({ id }), failed: false });
+
+  it('signed out: a short welcome with the name and one line, then Sign in and Create account', () => {
+    const out = renderToStaticMarkup(<HomeScreen />);
+    expect(out).toContain('<h1 id="welcome" class="text-2xl font-bold">Krikbuzz Live</h1>');
+    expect(out).toContain('Ball-by-ball live cricket');
+    expect(out.indexOf('>Sign in<')).toBeLessThan(out.indexOf('>Create account<'));
+    expect(out.indexOf('welcome')).toBeLessThan(out.indexOf('Live now')); // the match card comes below
+    expect(out).not.toContain('Choose a match');
+  });
+
+  it('the two buttons open the existing sign-in form, on Log in and on Sign up', () => {
+    const asked: string[] = [];
+    const tree = Welcome({ onAuth: (m) => asked.push(m) });
+    const buttons: { props: { onClick: () => void; children: string } }[] = [];
+    const walk = (n: unknown) => { if (n && typeof n === 'object' && 'props' in n) { const p = (n as { props: { onClick?: unknown; children?: unknown } }).props; if (typeof p.onClick === 'function') buttons.push(n as never); [p.children].flat().forEach(walk); } };
+    walk(tree);
+    buttons.forEach((b) => b.props.onClick());
+    expect(buttons.map((b) => b.props.children)).toEqual(['Sign in', 'Create account']);
+    expect(asked).toEqual(['login', 'signup']);
+    expect(renderToStaticMarkup(<AuthSheet open startMode="login" onClose={() => undefined} onSignedIn={() => undefined} />)).toContain('Log in');
+    expect(src('App.tsx')).toContain('<AuthSheet open={authOpen} startMode={authMode}');
+    expect(src('App.tsx')).toContain('<HomeScreen session={session} onAuth={openAuth} />');
+  });
+
+  it('a guest sees the live match card with "Watch as guest"; signed in sees every match with "Open match"', () => {
+    const cards = [card('other'), card(DEFAULT_MATCH)];
+    expect(guestCards(cards, false).map((c) => c.match.id)).toEqual([DEFAULT_MATCH]);
+    expect(guestCards([card('only')], false).map((c) => c.match.id)).toEqual(['only']);
+    expect(guestCards([], false)).toEqual([]);
+    expect(guestCards(cards, true)).toEqual(cards);
+    expect(src('screens/HomeScreen.tsx')).toContain("action={session ? 'Open match' : 'Watch as guest'}");
+  });
+
+  it('after signing in or up on Home: still Home, "Hi, <name>. Choose a match", no welcome', () => {
+    const out = renderToStaticMarkup(<HomeScreen session={me} />);
+    expect(out).toContain('<h1 class="text-xl font-bold">Hi, Asha. Choose a match</h1>');
+    expect(out).not.toContain('Create account');
+    // signing in never navigates: the form closes and the page re-renders with the session
+    expect(src('components/AuthSheet.tsx')).toMatch(/onSignedIn\(auth\);\s+setPassword\(''\);\s+onClose\(\);/);
+    expect(src('App.tsx')).not.toMatch(/onSignedIn=\{[^}]*location/);
+  });
+
+  it('someone already signed in opens the site and sees their greeting', () => {
+    const store = new Map([['krikbuzz.session', JSON.stringify(me)]]);
+    const saved = readFileSync(new URL('../src/lib/session.ts', import.meta.url), 'utf8');
+    const key = /const KEY = '([^']+)'/.exec(saved)?.[1];
+    expect(key).toBeDefined();
+    const prev = globalThis.localStorage;
+    globalThis.localStorage = { getItem: (k: string) => (k === key ? JSON.stringify(me) : null), setItem: () => undefined, removeItem: () => undefined } as unknown as Storage;
+    try {
+      const out = renderToStaticMarkup(<App route={routeOf('/')} />);
+      expect(out).toContain('Hi, Asha. Choose a match');
+    } finally {
+      globalThis.localStorage = prev;
+      store.clear();
+    }
+  });
+
+  it('signing in from inside a match keeps you in it', () => {
+    const app = src('App.tsx');
+    expect(app).toContain("<MatchScreen matchId={route.matchId} session={session} onSignIn={() => openAuth('signup')} />");
+    expect(app).not.toMatch(/signIn[^\n]*location\.(assign|href)/);
+  });
+
+  it('the match page has a clear way back to Home; plain links, so the browser Back works', () => {
+    const out = renderToStaticMarkup(<App route={{ page: 'status' }} />);
+    expect(out).toContain('href="/"');
+    const app = src('App.tsx');
+    expect(app).toMatch(/\{isMatch && \(\s+<a href=\{HOME_HREF\}[^>]*>\s+<ArrowLeft[^>]*\/>All matches/);
+    expect(app).not.toMatch(/pushState|preventDefault/); // real page loads: Back and refresh behave as on any site
+  });
+
+  it('signing out returns to Home (and stays put when already there)', () => {
+    const went: string[] = [];
+    afterSignOut({ page: 'match', matchId: 'demo' }, (h) => went.push(h));
+    afterSignOut({ page: 'status' }, (h) => went.push(h));
+    afterSignOut({ page: 'home' }, (h) => went.push(h));
+    expect(went).toEqual(['/', '/']);
+    expect(src('App.tsx')).toContain('onClick={() => { signOut(); afterSignOut(route, (href) => location.assign(href)); }}');
   });
 });
