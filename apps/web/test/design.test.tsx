@@ -252,6 +252,9 @@ describe('the layout', () => {
   it('touch targets are at least 44 px', () => {
     expect(read('components/Tabs.tsx')).toContain('min-h-12');
     expect(read('components/VoiceToggle.tsx')).toContain('min-h-11 min-w-11');
+    // the voice pill matches the Live badge's height (same padding and text size) inside its 44 px tap area
+    expect(read('components/VoiceToggle.tsx')).toContain('inline-flex items-center gap-1.5 rounded-sm px-2 py-1 text-xs font-medium');
+    expect(read('components/StatusBadge.tsx')).toContain("const base = 'inline-flex items-center gap-1.5 rounded-sm px-2 py-1 text-xs font-medium';");
     for (const f of files) {
       for (const m of read(f).matchAll(/<button[^>]*className=(?:"([^"]*)"|\{`([^`]*)`\})/g)) {
         const cls = m[1] ?? m[2] ?? '';
