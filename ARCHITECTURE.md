@@ -16,6 +16,62 @@ Krikbuzz Live is one Node process (Fastify) with one PostgreSQL database. The sa
 | `apps/server/src/db` | Migrations (forward-only, checksummed, advisory-locked), the pool, and SQL queries. |
 | `apps/web/src` | The React client. `lib/feedClient.ts` holds the whole reconnect protocol, with no React in it. |
 
+## Data model
+
+```mermaid
+erDiagram
+  users ||--o{ predictions : makes
+  users ||--o{ user_points : earns
+  users ||--o{ chat : writes
+  matches ||--o{ balls : has
+  matches ||--o{ overs : has
+  matches ||--o{ chat : has
+  matches ||--o{ user_points : has
+  matches ||--o| sim_state : "resumes from"
+  overs ||--o{ predictions : locks
+  predictions ||--o| prediction_scores : "scored once"
+  balls ||--o| commentary : "one line"
+  balls {
+    text match_id PK
+    int seq PK
+    jsonb delivery
+    jsonb state
+  }
+  overs {
+    text match_id PK
+    int cycle PK
+    int innings PK
+    int over PK
+    text status
+  }
+  predictions {
+    int id PK
+    int user_id FK
+    text bucket
+  }
+  commentary {
+    text match_id PK
+    int seq PK
+    text text
+    text source
+  }
+```
+
+| Table | What it is for |
+| --- | --- |
+| `users` | Fan and admin accounts: email, name, argon2 password hash and role. |
+| `matches` | Each match: id (`demo`), title, whether it is simulated, and its overs. |
+| `balls` | Every delivery, keyed by match and `seq`, with the delivery and the match state after it. |
+| `overs` | One row per over per cycle: its status (`open`, `locked`, `scored`, `void`), runs and legal balls. The lock for predictions. |
+| `predictions` | A fan's bucket for one over; one per fan per over. |
+| `prediction_scores` | The points (0, 3 or 10) for a prediction, written once when its over is scored. |
+| `user_points` | Each fan's total points per match, for the leaderboard. Never deleted by retention. |
+| `chat` | Chat messages that passed moderation. |
+| `commentary` | One line per ball: its text, its source (`ai` or `template`) and whether it was written live. |
+| `sim_state` | Where the simulator resumes after a restart: the cycle, its seed and the next seed. |
+| `ai_usage` | AI counter: model calls per hour per kind (commentary, moderation, Ask), for the hourly caps. |
+| `ai_calls` | AI counter: one row per model call, with feature, provider, model, time taken, result and fallback. Live commentary's minute, hour and day caps are counted here, so a restart does not reset them. |
+
 ## Invariants
 
 1. **Committed before broadcast.** A ball reaches a socket only after its transaction commits. A fan never sees a ball that a restart could lose.
@@ -129,6 +185,17 @@ The newest ball is always kept, so `seq = max(seq) + 1` never reuses a number. A
 - The server refuses to start on a bad environment value. The error message names the variable but never prints its value.
 - Error bodies all use one shape. Request bodies are size-limited per route. Rate limits cover auth, predictions, chat and Ask.
 
+## Trade-offs
+
+| Choice | Why | Cost |
+| --- | --- | --- |
+| One Node process | Simple to run and reason about; one place for the API, hub, simulator and AI. | One event loop sends every ball to every socket; it is the first limit at scale, and a restart drops all sockets. |
+| PostgreSQL, no Redis | One store for balls, picks, points, chat and AI counters; transactions and row locks keep `seq` and locking correct. | No fan-out across instances (G1). Rate-limit counters are in memory, per instance. |
+| Save each ball before sending it | A fan never sees a ball a restart could lose, and replay reads the same rows. | Each ball waits for its commit before it is sent. |
+| AI commentary lines written in advance | Every ball gets an AI line within free-tier quotas, without waiting for a model. | The demo plays only covered seeded matches, so matches repeat. Live AI lines are limited to wickets, fours and sixes. |
+| Free hosting (Render, Supabase) | No cost, enough for a demo. | The service sleeps without traffic (UptimeRobot pings it every 5 minutes), small resources and connection limits. |
+| A simulated match | An always-live match with id `demo`, as the brief asks, with no data feed needed. | Not real cricket. The seeds are in the public repo, so upcoming balls, and so predictions, can be worked out. |
+
 ## What breaks first at 100,000 fans
 
 Expected order, from what was measured locally (50 clients, p95 36 ms; at a ball every 200 ms, p95 30 ms) and from the design. None of it has been measured at that size.
@@ -141,7 +208,8 @@ Expected order, from what was measured locally (50 clients, p95 36 ms; at a ball
 
 ## Not built, or not verified
 
-- **Deploy.** The app runs locally only. The live-link load test and the `TRUST_PROXY` check are still to do.
-- **AI against a real provider.** No key was set during development. The template, code-only and preset paths are what was exercised.
-- Redis fan-out (G1), the innings summary (G2), the catch-up card, the `/status` page, the PWA offline scorecard, push notifications, voice Ask, and `prediction_result` socket messages (the panels reload over REST at each over end).
+- **Deploy.** The app is live on Render at https://krikbuzz-live-flat.onrender.com. The load test and the `TRUST_PROXY` check have not been run on the live link yet.
+- **AI under load.** Real Gemini and Groq calls were made locally on Sat 26 Dec 2026: one call per provider for commentary, moderation and Ask, and 5-minute live commentary runs with Gemini (see `docs/AI_USAGE.md`). AI has not been checked under load.
+- **Built:** voice Ask, the catch-up card and the `/status` page.
+- **Not built:** Redis fan-out (G1), the innings summary (G2), the PWA offline scorecard, push notifications, and `prediction_result` socket messages (the panels reload over REST at each over end).
 - A real phone, screen-reader runs and Lighthouse were not checked by hand. The tests render the components to HTML and check their text and ARIA attributes only.

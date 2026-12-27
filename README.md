@@ -111,7 +111,7 @@ Open http://localhost:3000. Home is at `/`, the live match at `/match/demo` and 
 | --- | --- | --- |
 | App | Render, free web service | A free service sleeps after about 15 minutes without traffic, and the first visit then waits while it wakes. One instance; a restart or deploy drops open WebSockets (clients reconnect and catch up). |
 | Database | Supabase PostgreSQL, free tier | 500 MB of storage and a limited number of connections (`DB_POOL_MAX` 5). Free projects can be paused when inactive. |
-| Uptime | An uptime monitor | Pings the site so the free service does not sleep. A short outage can still happen between pings. |
+| Uptime | UptimeRobot, every 5 minutes | Checks `/api/health` every 5 minutes so the free service does not sleep. A short outage can still happen between checks. |
 
 On Render: build command `npm ci --include=dev && npm run build`, start command `npm start`, health check path `/api/health`. Set the variables from `.env.example` in the dashboard; never upload `.env`. The first start applies migrations, seeds the admin and the demo match, and starts the simulator.
 
