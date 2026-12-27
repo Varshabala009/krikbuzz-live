@@ -35,6 +35,10 @@
   --event-four: #8AB4FF;
   --team-a: #C4B5FD;
   --team-b: #F9A8D4;
+  /* the reactions heart: a solid pink circle with a white heart (4.60:1), and its soft tint */
+  --heart: #DB2777;
+  --heart-icon: #FFFFFF;
+  --heart-ink: #F472B6;
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", sans-serif;
   --font-num: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   /* layout */
@@ -43,6 +47,7 @@
   --side-w: 420px;
   --tabbar-h: 4rem;
   --composer-h: 5.25rem;
+  --lane-w: 4.5rem;
   color-scheme: dark;
 }
 @media (min-width: 1024px) { :root { --page-pad: 1.5rem; } }
@@ -95,6 +100,9 @@
   --color-four: var(--event-four);
   --color-team-a: var(--team-a);
   --color-team-b: var(--team-b);
+  --color-heart: var(--heart);
+  --color-heart-icon: var(--heart-icon);
+  --color-heart-ink: var(--heart-ink);
   --font-sans: var(--font-ui);
   --font-mono: var(--font-num);
 }
@@ -122,8 +130,8 @@ html, body { background: var(--bg-page); color: var(--text-primary); font-family
    wicket on the score and its row; a smaller one for four and six; a soft change otherwise.
    Off under reduced motion (below) and never on replayed balls (only the newest live ball). */
 @keyframes flash-wicket { 0%, 100% { background-color: transparent; } 15% { background-color: color-mix(in srgb, var(--event-wicket) 35%, transparent); } }
-@keyframes flash-boundary { 0%, 100% { background-color: transparent; } 20% { background-color: color-mix(in srgb, var(--event-boundary) 22%, transparent); } }
-@keyframes flash-boundary-soft { 0%, 100% { background-color: transparent; } 25% { background-color: color-mix(in srgb, var(--event-boundary) 14%, transparent); } }
+@keyframes flash-boundary { 0%, 100% { background-color: transparent; } 20% { background-color: color-mix(in srgb, var(--event-six) 22%, transparent); } }
+@keyframes flash-boundary-soft { 0%, 100% { background-color: transparent; } 25% { background-color: color-mix(in srgb, var(--event-six) 14%, transparent); } }
 @keyframes score-change { from { opacity: 0.6; } to { opacity: 1; } }
 .flash-wicket { animation: flash-wicket 900ms ease-out; }
 .flash-boundary { animation: flash-boundary 700ms ease-out; }
@@ -154,27 +162,41 @@ li.ball-enter.flash-boundary-soft { animation: slide-in 160ms ease-out, flash-bo
   }
 }
 
-/* Live reactions, Instagram Live style. Phone: the dock (heart and "more") sits at the bottom
-   right just above the tab bar, and above the chat box too on the Chat tab, so it never covers the
-   box, Send or the tabs. Wide screens: at the bottom right of the feed column, left of the side
-   panel, so it never covers the panel's chat box. The layer rises from it, stopping below the
-   scoreboard. Only transform and opacity animate. */
-.reaction-dock, .reaction-layer, .reaction-picker { --dock-bottom: calc(var(--tabbar-h) + 0.75rem + env(safe-area-inset-bottom)); }
-.reaction-dock[data-above="chat"], .reaction-layer[data-above="chat"], .reaction-picker[data-above="chat"] { --dock-bottom: calc(var(--tabbar-h) + var(--composer-h) + 0.75rem + env(safe-area-inset-bottom)); }
+/* Live reactions: one control fixed to the screen (the heart, the smiley 8 px above it, and the
+   tray that grows out of them). Phone and tablet: the right edge, 16 px above the bottom tabs, and
+   above the message box on Chat and Ask. Wide screens: centred in the 72 px lane between the feed
+   and the side panel, 24 px from the bottom; hearts rise up that lane and stop below the score. */
+.reaction-dock, .reaction-layer { --dock-bottom: calc(var(--tabbar-h) + 1rem + env(safe-area-inset-bottom)); --dock-right: 1rem; }
+.reaction-dock[data-above="composer"], .reaction-layer[data-above="composer"] { --dock-bottom: calc(var(--tabbar-h) + var(--composer-h) + 1rem + env(safe-area-inset-bottom)); }
 @media (min-width: 1024px) {
-  .reaction-dock, .reaction-layer, .reaction-picker, .reaction-dock[data-above="chat"], .reaction-layer[data-above="chat"], .reaction-picker[data-above="chat"] {
-    --dock-bottom: 1.75rem;
-    --dock-right: calc(max(0px, (100vw - var(--page-max)) / 2) + var(--page-pad) + var(--side-w) + 1rem + 0.75rem);
+  .reaction-dock, .reaction-layer, .reaction-dock[data-above="composer"], .reaction-layer[data-above="composer"] {
+    --dock-bottom: 1.5rem;
+    /* the lane's right edge, then centred in it (the heart is 52 px wide) */
+    --lane-right: calc(max(0px, (100vw - var(--page-max)) / 2) + var(--page-pad) + var(--side-w));
+    --dock-right: calc(var(--lane-right) + (var(--lane-w) - 52px) / 2);
   }
 }
-.reaction-dock { bottom: var(--dock-bottom); right: var(--dock-right, 0.75rem); }
-.reaction-picker { bottom: calc(var(--dock-bottom) + 7.25rem); right: var(--dock-right, 0.75rem); }
+.reaction-dock { bottom: var(--dock-bottom); right: var(--dock-right); }
 .reaction-layer {
   --layer-h: min(60vh, calc(100dvh - var(--dock-bottom) - 15rem));
-  bottom: calc(var(--dock-bottom) + 3rem);
-  right: calc(var(--dock-right, 0.75rem) - 0.75rem);
+  bottom: calc(var(--dock-bottom) + 6.5rem);
+  right: calc(var(--dock-right) - 1rem);
   height: var(--layer-h);
 }
+@media (min-width: 1024px) { .reaction-layer { right: var(--lane-right); width: var(--lane-w); --float-x: 1.25rem; } }
+
+/* The heart. The one glow in the app: soft, low-opacity pink, a little stronger on hover and for
+   3 s after a four, six or wicket. A quick small press on tap; none under reduced motion. The
+   keyboard focus ring is the global one (focus-visible only). */
+.heart-button { box-shadow: 0 0 18px 2px color-mix(in srgb, var(--heart) 30%, transparent); transition: box-shadow 150ms ease-out, transform 100ms ease-out; }
+.heart-button[data-lit] { box-shadow: 0 0 24px 5px color-mix(in srgb, var(--heart) 42%, transparent); }
+@media (hover: hover) { .heart-button:hover { box-shadow: 0 0 24px 5px color-mix(in srgb, var(--heart) 42%, transparent); } }
+@media (prefers-reduced-motion: no-preference) { .heart-button:active, .smiley-button:active { transform: scale(0.92); } }
+
+/* the tray grows out of the heart (bottom right), never wider than the screen allows */
+@keyframes tray-grow { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: none; } }
+.reaction-tray { transform-origin: bottom right; animation: tray-grow 140ms ease-out; width: min(20rem, calc(100vw - var(--dock-right) - 52px - 1.5rem)); }
+
 @keyframes reaction-rise {
   0% { transform: translateY(0) scale(0.3); opacity: 0; }
   12% { transform: translateY(-1.5rem) scale(1); opacity: 1; }

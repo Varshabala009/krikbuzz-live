@@ -71,6 +71,8 @@ export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; s
   // one panel at a time, mounted once: the side panel's own tab when wide, the bottom tab on a phone
   const panel: PanelKey | null = wide ? side : tab === 'feed' ? null : tab;
   const feedShown = wide || tab === 'feed';
+  // phone and tablet, Chat and Ask: their message box is pinned above the tabs, and the heart above it
+  const composerTab = !wide && (tab === 'chat' || tab === 'ask');
 
   // Ask's source balls: jump to one in the feed (switching to it on a phone), if it is loaded
   const loadedSeqs = new Set(feed.balls.map((b) => b.seq));
@@ -107,7 +109,9 @@ export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; s
       </header>
       {/* polite: wickets, boundaries, over ends and connection changes; never every ball */}
       <div role="status" aria-live="polite" className="sr-only">{announcement}</div>
-      <main id="main" className="page-x pb-[calc(var(--tabbar-h)+1.5rem+env(safe-area-inset-bottom))] pt-3 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_var(--side-w)] lg:gap-4 lg:py-4">
+      {/* bottom space: the tabs, and on other tabs the heart too, so the last row scrolls clear of it.
+          Wide: the feed, a 72 px lane for the heart, and the side panel */}
+      <main id="main" className={`page-x pt-3 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_var(--lane-w)_var(--side-w)] lg:gap-0 lg:py-4 lg:pb-4 ${composerTab ? 'pb-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))]' : 'pb-[calc(var(--tabbar-h)+8.5rem+env(safe-area-inset-bottom))]'}`}>
         <section id="panel-feed" role="tabpanel" aria-label="Ball by ball" className={`min-w-0 rounded-md bg-surface lg:flex lg:min-h-0 lg:flex-col ${feedShown ? '' : 'hidden'}`}>
           <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
             <h2 className="text-base font-semibold">Ball by ball</h2>
@@ -115,7 +119,7 @@ export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; s
               <Sparkles className="h-4 w-4" aria-hidden /> AI commentary
             </span>
           </div>
-          <div className="lg:scroll-own lg:min-h-0 lg:flex-1 lg:pr-16" data-scroll="feed">
+          <div className="lg:scroll-own lg:min-h-0 lg:flex-1" data-scroll="feed">
             {view.phase === 'loading' && <Skeleton label="Loading the match" />}
             {view.phase === 'error' && <ErrorState title="Could not load the match" message={view.error ?? 'Please try again.'} onRetry={retry} />}
             {view.phase === 'ready' && <Feed balls={feed.balls} newestSeq={animateSeq} lines={lines} />}
@@ -123,9 +127,9 @@ export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; s
         </section>
 
         {panel && (
-          <section aria-label="Predict, chat, Ask and the board" className="min-w-0 rounded-md bg-surface lg:flex lg:min-h-0 lg:flex-col">
+          <section aria-label="Predict, chat, Ask and the board" className="min-w-0 rounded-md bg-surface lg:col-start-3 lg:flex lg:min-h-0 lg:flex-col">
             {wide && <div className="border-b border-line px-2"><Tabs tabs={SIDE_TABS} active={side} onChange={setSide} idPrefix="side" label="Match panels" /></div>}
-            <div role="tabpanel" id={`panel-${panel}`} aria-labelledby={`${wide ? 'side' : 'bottom'}-tab-${panel}`} className={`lg:min-h-0 lg:flex-1 ${panel === 'chat' ? 'lg:flex lg:flex-col' : 'lg:scroll-own'}`} data-scroll="panel">
+            <div role="tabpanel" id={`panel-${panel}`} aria-labelledby={`${wide ? 'side' : 'bottom'}-tab-${panel}`} className={`lg:min-h-0 lg:flex-1 ${panel === 'chat' || panel === 'ask' ? 'lg:flex lg:flex-col' : 'lg:scroll-own'}`} data-scroll="panel">
               {panelBody(panel)}
             </div>
           </section>
@@ -135,8 +139,8 @@ export function MatchScreen({ matchId, session, onSignIn }: { matchId: string; s
       <nav aria-label="Match sections" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
         <div className="page-x"><Tabs tabs={PHONE_TABS} active={tab} onChange={setTab} idPrefix="bottom" label="Match sections" bar /></div>
       </nav>
-      {/* on every tab: the heart; reactions rise from it. It sits above the tabs, and above the chat box on Chat */}
-      <LiveReactions matchId={matchId} token={session?.token ?? null} incoming={reactions} highlightKey={highlightKeyFor(feed.balls.at(-1), animateSeq)} above={!wide && tab === 'chat' ? 'chat' : null} />
+      {/* rendered once, at the screen level and fixed to the screen, outside the feed and the panels */}
+      <LiveReactions matchId={matchId} token={session?.token ?? null} incoming={reactions} highlightKey={highlightKeyFor(feed.balls.at(-1), animateSeq)} above={composerTab ? 'composer' : null} />
     </>
   );
 }

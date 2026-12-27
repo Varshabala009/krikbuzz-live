@@ -70,7 +70,7 @@ export function ChatPanel({ matchId, session, live, reloadKey, onSignIn }: Props
       </div>
 
       {/* the messages scroll on their own on a wide screen; the box below stays at the panel's bottom */}
-      <div className="mt-2 min-h-40 lg:scroll-own lg:min-h-0 lg:flex-1" data-scroll="chat">
+      <div className="mt-2 min-h-40 pb-28 lg:scroll-own lg:min-h-0 lg:flex-1 lg:pb-0" data-scroll="chat">
         {history.loading && !history.data ? (
           <Skeleton rows={3} label="Loading chat" />
         ) : history.error && !history.data ? (

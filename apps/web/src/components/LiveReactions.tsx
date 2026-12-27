@@ -1,6 +1,6 @@
-import { REACTION_GROUPS, REACTION_LABELS } from '@krikbuzz/shared';
+import { QUICK_REACTIONS, REACTION_GROUPS, REACTION_LABELS } from '@krikbuzz/shared';
 import type { Reaction } from '@krikbuzz/shared';
-import { Heart, SmilePlus, X } from 'lucide-react';
+import { Heart, Plus, SmilePlus, X } from 'lucide-react';
 import { useEffect, useId, useReducer, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import { api, ApiError } from '../lib/api.js';
@@ -13,6 +13,28 @@ export function floatHeight(viewportH: number, headerBottom: number, layerBottom
   return Math.max(0, Math.min(Math.round(viewportH * 0.6), Math.round(layerBottom - headerBottom - 8)));
 }
 const HIGHLIGHT_MS = 3000;
+
+/** A pointer press outside the control closes the tray; one on it (the tray, smiley or heart) does not. */
+export function pressedOutside(target: EventTarget | null, control: { contains(node: Node | null): boolean } | null): boolean {
+  return control !== null && !control.contains(target as Node | null);
+}
+
+/**
+ * While the tray is open: Escape anywhere, or a press outside the control, closes it. Returns the
+ * function that stops watching (called when the tray closes).
+ */
+export function watchTray(doc: EventTarget, control: () => { contains(node: Node | null): boolean } | null, close: (how: 'escape' | 'outside') => void): () => void {
+  const onKey = (e: Event) => { if ((e as globalThis.KeyboardEvent).key === 'Escape') close('escape'); };
+  const onDown = (e: Event) => { if (pressedOutside(e.target, control())) close('outside'); };
+  doc.addEventListener('keydown', onKey);
+  doc.addEventListener('pointerdown', onDown);
+  return () => { doc.removeEventListener('keydown', onKey); doc.removeEventListener('pointerdown', onDown); };
+}
+
+/** px the tray may grow upward: from the heart's bottom to 8 px under the scoreboard */
+export function trayRoom(controlBottom: number, headerBottom: number): number {
+  return Math.max(0, Math.round(controlBottom - headerBottom - 8));
+}
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 
 interface Props {
@@ -22,19 +44,22 @@ interface Props {
   incoming: { id: number; counts: Record<string, unknown> } | null;
   /** changes when a four, six or wicket arrives live: the heart is highlighted for 3 s */
   highlightKey: number | null;
-  /** phone, Chat tab: the dock sits above the chat box as well as the tabs */
-  above?: 'chat' | null;
+  /** phone and tablet, Chat and Ask: the control sits above the message box as well as the tabs */
+  above?: 'composer' | null;
 }
 
 /**
- * Instagram Live style reactions, not part of chat: one round heart at the bottom right of the
- * match screen on every tab (a tap sends ❤️ at once; holding makes a stream), a small button
- * above it for the other emojis, and a fixed layer where taps rise up the right edge. The layer
- * ignores taps and stops well below the score.
+ * Instagram Live style reactions, not part of chat, rendered once by the match screen and fixed to
+ * the screen: a pink heart (a tap sends ❤️ at once; holding makes a stream), a smiley 8 px above it
+ * that opens a tray of six quick emojis and "+" for the full list, and a layer where taps rise. The
+ * layer and the tray stop below the score; the tray closes with Escape or a tap outside.
  */
 export function LiveReactions({ matchId, token, incoming, highlightKey, above = null }: Props) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  const control = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<number | null>(null);
   const [lit, setLit] = useState(false);
   const [still, setStill] = useState<Map<Reaction, number> | null>(null);
   const reduce = useRef(reducedMotion());
@@ -92,6 +117,21 @@ export function LiveReactions({ matchId, token, incoming, highlightKey, above = 
 
   useEffect(() => { if (open) picker.current?.querySelector('button')?.focus(); }, [open]);
 
+  // the tray closes on a tap outside the control, and never grows into the scoreboard
+  useEffect(() => {
+    if (!open) return;
+    const measure = () => {
+      const header = document.querySelector('header');
+      const box = control.current?.getBoundingClientRect();
+      if (header && box) setRoom(trayRoom(box.bottom, header.getBoundingClientRect().bottom));
+    };
+    measure();
+    // Escape returns focus to the smiley; a tap outside leaves focus where the tap put it
+    const stop = watchTray(document, () => control.current, (how) => { setOpen(false); setAll(false); if (how === 'escape') moreButton.current?.focus(); });
+    window.addEventListener('resize', measure);
+    return () => { stop(); window.removeEventListener('resize', measure); };
+  }, [open]);
+
   // the layer may rise to about 60% of the screen, but never into the sticky scoreboard: its
   // height is measured against the header's real bottom (it changes with width and the tabs)
   const layer = useRef<HTMLDivElement>(null);
@@ -131,11 +171,13 @@ export function LiveReactions({ matchId, token, incoming, highlightKey, above = 
     onClick: (e: { detail: number }) => { if (e.detail === 0) tap(emoji); },
   });
 
-  function closePicker() {
-    setOpen(false);
-    moreButton.current?.focus();
-  }
-  const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && open) { event.stopPropagation(); closePicker(); } };
+  // Escape inside the control is handled here and stopped, so it never also closes a sheet behind
+  // the tray (stopping it also keeps it from the document listener, which covers focus elsewhere)
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || !open) return;
+    event.stopPropagation();
+    setOpen(false); setAll(false); moreButton.current?.focus();
+  };
 
   const queue = floats.current;
   return (
@@ -150,7 +192,7 @@ export function LiveReactions({ matchId, token, incoming, highlightKey, above = 
           {queue.items.map((f) => (
             <span
               key={f.id} className="reaction-rise absolute bottom-0"
-              style={{ right: `calc(1.75rem + ${f.offset}px)`, fontSize: f.size, ['--rise-ms' as string]: `${f.ms}ms` }}
+              style={{ right: `calc(var(--float-x, 1.75rem) + ${f.offset}px)`, fontSize: f.size, ['--rise-ms' as string]: `${f.ms}ms` }}
               onAnimationEnd={(e) => { if (e.target === e.currentTarget) { queue.done(f.id); rerender(); } }}
             >
               <span className="reaction-sway block" style={{ ['--sway' as string]: `${f.sway}px`, ['--sway-ms' as string]: `${f.swayMs}ms` }}>{f.emoji}</span>
@@ -159,48 +201,61 @@ export function LiveReactions({ matchId, token, incoming, highlightKey, above = 
         </div>
       )}
 
-      <div className="reaction-dock fixed z-40 flex flex-col items-center gap-2" data-above={above ?? undefined}>
+      <div ref={control} className="reaction-dock fixed z-40 flex flex-col items-center gap-2" data-above={above ?? undefined}>
         {reduce.current && still && still.size > 0 && (
           <p className="tabular max-w-40 rounded-md bg-surface px-2 py-1 text-right text-xs text-muted" data-still-counts>{countsText(still)}</p>
         )}
         {queue.overflow > 0 && !reduce.current && (
           <span aria-hidden className="tabular rounded-full bg-surface px-2 text-xs text-primary">+{queue.overflow}</span>
         )}
+        {/* the tray grows out of the heart, to its left; never off screen, never over the score */}
+        {open && (
+          <div
+            ref={picker} id={`${id}-picker`} role="dialog" aria-label="All reactions. Press Escape to close."
+            className="reaction-tray absolute bottom-0 right-full mr-2 overflow-y-auto rounded-md bg-raised p-2"
+            style={room === null ? undefined : { maxHeight: room }}
+          >
+            <div className="flex flex-wrap items-center" aria-label="Quick reactions" role="group">
+              {QUICK_REACTIONS.map((e) => (
+                <button key={e} type="button" aria-label={`React ${REACTION_LABELS[e]}`} title={REACTION_LABELS[e]} {...pressProps(e)}
+                  className="flex h-11 w-11 select-none items-center justify-center rounded-full text-2xl transition-colors hover:bg-line active:bg-page">
+                  <span aria-hidden>{e}</span>
+                </button>
+              ))}
+              <button type="button" aria-label={all ? 'Fewer reactions' : 'All reactions'} aria-expanded={all} onClick={() => setAll((a) => !a)}
+                className="flex h-11 w-11 items-center justify-center rounded-full text-muted transition-colors hover:bg-line hover:text-primary">
+                {all ? <X className="h-5 w-5" aria-hidden /> : <Plus className="h-5 w-5" aria-hidden />}
+              </button>
+            </div>
+            {all && REACTION_GROUPS.map((g) => (
+              <section key={g.name} aria-label={g.name} className="mt-1">
+                <h3 className="px-1 text-xs font-semibold text-muted">{g.name}</h3>
+                <div className="flex flex-wrap">
+                  {g.emojis.map((e) => (
+                    <button key={e} type="button" aria-label={`React ${REACTION_LABELS[e]}`} title={REACTION_LABELS[e]} {...pressProps(e)}
+                      className="flex h-11 w-11 select-none items-center justify-center rounded-full text-2xl transition-colors hover:bg-line active:bg-page">
+                      <span aria-hidden>{e}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
         <button
-          ref={moreButton} type="button" aria-label="More reactions" aria-expanded={open} aria-controls={`${id}-picker`} onClick={() => setOpen((o) => !o)}
-          className="flex h-11 w-11 items-center justify-center rounded-full bg-raised text-muted transition-colors hover:text-primary active:bg-page"
+          ref={moreButton} type="button" aria-label="More reactions" aria-expanded={open} aria-controls={`${id}-picker`} onClick={() => { setOpen((o) => !o); setAll(false); }}
+          className="smiley-button flex h-11 w-11 items-center justify-center rounded-full bg-heart/15 text-heart-ink transition-colors hover:bg-heart/25"
         >
           {open ? <X className="h-5 w-5" aria-hidden /> : <SmilePlus className="h-5 w-5" aria-hidden />}
         </button>
         <button
           type="button" aria-label="Send a heart. Hold to send more." {...pressProps('❤️')}
-          className={`flex h-14 w-14 select-none items-center justify-center rounded-full bg-wicket text-on-fill transition-transform motion-safe:active:scale-90 ${lit ? 'outline-2 outline-offset-2 outline-boundary' : ''}`}
+          className="heart-button flex h-12 w-12 select-none items-center justify-center rounded-full bg-heart text-heart-icon lg:h-13 lg:w-13"
           data-lit={lit || undefined}
         >
-          <Heart className="h-7 w-7 fill-current" aria-hidden />
+          <Heart className="size-[22px] fill-current" aria-hidden />
         </button>
       </div>
-
-      {open && (
-        <div
-          ref={picker} id={`${id}-picker`} role="dialog" aria-label="All reactions. Press Escape to close." data-above={above ?? undefined}
-          className="reaction-picker fixed z-40 max-h-[50vh] w-[min(20rem,calc(100vw-1.5rem))] overflow-y-auto rounded-md bg-raised p-2"
-        >
-          {REACTION_GROUPS.map((g) => (
-            <section key={g.name} aria-label={g.name} className="mb-1">
-              <h3 className="px-1 text-xs font-semibold text-muted">{g.name}</h3>
-              <div className="flex flex-wrap">
-                {g.emojis.map((e) => (
-                  <button key={e} type="button" aria-label={`React ${REACTION_LABELS[e]}`} title={REACTION_LABELS[e]} {...pressProps(e)}
-                    className="flex h-11 w-11 select-none items-center justify-center rounded-full text-2xl transition-colors hover:bg-line active:bg-page">
-                    <span aria-hidden>{e}</span>
-                  </button>
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

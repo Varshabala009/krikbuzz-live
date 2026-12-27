@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { MAX_TAPS_PER_REQUEST, REACTION_GROUPS, REACTION_LABELS, REACTIONS } from '@krikbuzz/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { floatHeight, LiveReactions } from '../src/components/LiveReactions.js';
+import { floatHeight, LiveReactions, pressedOutside, trayRoom, watchTray } from '../src/components/LiveReactions.js';
 import { parseMessage } from '../src/lib/feedClient.js';
 import { countsText, FloatQueue, MAX_FLOATING, OwnLedger, parseReactions, RISE_MS, SIZE_PX, spreadOver, TapBatcher } from '../src/lib/reactions.js';
 import { highlightKeyFor } from '../src/screens/MatchScreen.js';
@@ -38,37 +38,120 @@ describe('reactions are not chat', () => {
 });
 
 describe('the heart dock, on every tab', () => {
-  it('a round heart at the bottom right, a small "more" button above it, both labelled, never over the chat box, Send or tabs', () => {
+  it('one control: a pink heart with a white heart icon, and a 44 px smiley 8 px above it, both labelled', () => {
     const out = html();
     expect(out).toContain('aria-label="Send a heart. Hold to send more."');
     expect(out).toContain('aria-label="More reactions"');
-    expect(out).toMatch(/class="reaction-dock fixed z-40 flex flex-col/);
-    // phone: above the bottom tabs; on Chat above the fixed-height chat box as well; wide: left of the side panel
-    expect(css).toContain('.reaction-dock, .reaction-layer, .reaction-picker { --dock-bottom: calc(var(--tabbar-h) + 0.75rem + env(safe-area-inset-bottom)); }');
-    expect(css).toContain('--dock-bottom: calc(var(--tabbar-h) + var(--composer-h) + 0.75rem + env(safe-area-inset-bottom)); }');
-    expect(css).toContain('--dock-right: calc(max(0px, (100vw - var(--page-max)) / 2) + var(--page-pad) + var(--side-w) + 1rem + 0.75rem);');
-    expect(css).toContain('.reaction-dock { bottom: var(--dock-bottom); right: var(--dock-right, 0.75rem); }');
-    expect(renderToStaticMarkup(<LiveReactions matchId="demo" token={null} incoming={null} highlightKey={null} above="chat" />)).toMatch(/class="reaction-dock[^"]*" data-above="chat"/);
-    // the chat box really has that fixed height, and the tabs are the bar the offset is measured from
-    expect(src('components/ChatPanel.tsx')).toContain('h-[var(--composer-h)]');
-    expect(src('screens/MatchScreen.tsx')).toContain("above={!wide && tab === 'chat' ? 'chat' : null}");
-    expect(out.indexOf('More reactions')).toBeLessThan(out.indexOf('Send a heart')); // the small one is above
-    expect(out).toMatch(/h-14 w-14[^"]*rounded-full/);
-    // rendered once by the match screen, outside the tab panels
+    expect(out).toMatch(/class="reaction-dock fixed z-40 flex flex-col items-center gap-2"/); // gap-2 = 8 px
+    expect(out.indexOf('More reactions')).toBeLessThan(out.indexOf('Send a heart')); // the smiley is above
+    // 48 px on a phone, 52 px wide screens, the icon 22 px
+    expect(out).toMatch(/class="heart-button flex h-12 w-12 [^"]*rounded-full bg-heart text-heart-icon lg:h-13 lg:w-13"/);
+    expect(out).toMatch(/<svg[^>]*class="lucide lucide-heart size-\[22px\] fill-current"/);
+    expect(out).toMatch(/class="smiley-button flex h-11 w-11 [^"]*rounded-full bg-heart\/15 text-heart-ink/);
+  });
+
+  it('no yellow outline in any state: a four, six or wicket gives the soft pink glow its hover has', () => {
+    const file = src('components/LiveReactions.tsx');
+    expect(file).not.toMatch(/outline-(boundary|2|offset)/);
+    expect(file).not.toMatch(/\bring-/);
+    const heart = css.slice(css.indexOf('.heart-button {'), css.indexOf('/* the tray grows'));
+    expect(heart).toContain('box-shadow: 0 0 18px 2px color-mix(in srgb, var(--heart) 30%, transparent)');
+    expect(heart).toContain('.heart-button[data-lit] { box-shadow: 0 0 24px 5px color-mix(in srgb, var(--heart) 42%, transparent); }');
+    expect(heart).toContain('@media (hover: hover) { .heart-button:hover { box-shadow: 0 0 24px 5px');
+    expect(heart).not.toMatch(/outline/); // the focus ring stays the global :focus-visible one
+    expect(css).toContain(':focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }');
+    // the only glow in the app
+    const shadows = [...css.matchAll(/box-shadow:/g)].length;
+    expect(shadows).toBe(css.slice(css.indexOf('.heart-button {'), css.indexOf('/* the tray grows')).match(/box-shadow:/g)!.length);
+  });
+
+  it('a tap gives a quick small press, and nothing grows or presses under reduced motion', () => {
+    expect(css).toContain('@media (prefers-reduced-motion: no-preference) { .heart-button:active, .smiley-button:active { transform: scale(0.92); } }');
+    expect(css).toContain('.reaction-tray { transform-origin: bottom right; animation: tray-grow 140ms ease-out;');
+    const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
+    expect(reduced).toContain('animation: none !important; transition: none !important;');
+  });
+
+  it('rendered once by the match screen, fixed to the screen, outside the feed and the panels', () => {
     const screen = src('screens/MatchScreen.tsx');
+    expect(screen.match(/<LiveReactions/g)).toHaveLength(1);
     expect(screen.indexOf('<LiveReactions')).toBeGreaterThan(screen.indexOf('</main>'));
+    for (const f of ['components/Feed.tsx', 'components/BallRow.tsx', 'components/ChatPanel.tsx', 'components/AskPanel.tsx']) expect(src(f)).not.toContain('LiveReactions');
+  });
+
+  it('phone and tablet: 16 px above the tabs, and above the message box on Chat and Ask; wide: in the 72 px lane, 24 px up', () => {
+    expect(css).toContain('.reaction-dock, .reaction-layer { --dock-bottom: calc(var(--tabbar-h) + 1rem + env(safe-area-inset-bottom)); --dock-right: 1rem; }');
+    expect(css).toContain('[data-above="composer"] { --dock-bottom: calc(var(--tabbar-h) + var(--composer-h) + 1rem + env(safe-area-inset-bottom)); }');
+    expect(css).toContain('--dock-bottom: 1.5rem;');
+    expect(css).toContain('--lane-right: calc(max(0px, (100vw - var(--page-max)) / 2) + var(--page-pad) + var(--side-w));');
+    expect(css).toContain('--dock-right: calc(var(--lane-right) + (var(--lane-w) - 52px) / 2);');
+    expect(css).toContain('@media (min-width: 1024px) { .reaction-layer { right: var(--lane-right); width: var(--lane-w);');
+    expect(renderToStaticMarkup(<LiveReactions matchId="demo" token={null} incoming={null} highlightKey={null} above="composer" />)).toMatch(/class="reaction-dock[^"]*" data-above="composer"/);
+    // both message boxes really have that fixed height
+    expect(src('components/ChatPanel.tsx')).toContain('h-[var(--composer-h)]');
+    expect(src('components/AskPanel.tsx')).toContain('h-[var(--composer-h)]');
+    const screen = src('screens/MatchScreen.tsx');
+    expect(screen).toContain("const composerTab = !wide && (tab === 'chat' || tab === 'ask');");
+    expect(screen).toContain("above={composerTab ? 'composer' : null}");
+    // bottom space so the last row scrolls clear of the heart
+    expect(screen).toContain("'pb-[calc(var(--tabbar-h)+8.5rem+env(safe-area-inset-bottom))]'");
   });
 
   it('the rising layer is fixed, ignores taps, and stops below the scoreboard', () => {
     const out = html();
     expect(out).toMatch(/aria-hidden="true" data-floats="[^"]*" class="reaction-layer pointer-events-none fixed z-30/);
-    const layer = css.slice(css.indexOf('.reaction-layer {'), css.indexOf('@keyframes reaction-rise'));
+    const layer = css.slice(css.indexOf('.reaction-layer {'), css.indexOf('/* The heart.'));
     expect(layer).toContain('--layer-h: min(60vh, calc(100dvh - var(--dock-bottom) - 15rem));'); // about 60%, never into the top 15rem
-    expect(layer).toContain('bottom: calc(var(--dock-bottom) + 3rem);'); // rises from just above the dock
-    // measured: at 360 x 760 the header ends at 337 px and the layer at 616 px, so it may rise 271 px, not into the score
+    expect(layer).toContain('bottom: calc(var(--dock-bottom) + 6.5rem);'); // rises from just above the smiley
     expect(floatHeight(760, 337, 616)).toBe(271);
-    expect(floatHeight(800, 150, 656)).toBe(480); // 1280 wide: 60% of 800
-    expect(floatHeight(500, 480, 400)).toBe(0); // no room: nothing rises
+    expect(floatHeight(800, 150, 656)).toBe(480);
+    expect(floatHeight(500, 480, 400)).toBe(0);
+  });
+});
+
+describe('the emoji tray', () => {
+  const tapAt = (doc: EventTarget, target: object) => {
+    const e = new Event('pointerdown');
+    Object.defineProperty(e, 'target', { value: target });
+    doc.dispatchEvent(e);
+  };
+  const key = (doc: EventTarget, k: string) => { const e = new Event('keydown'); Object.assign(e, { key: k }); doc.dispatchEvent(e); };
+  const inside = { id: 'tray button' };
+  const control = { contains: (n: unknown) => n === inside };
+
+  it('six quick emojis and "+" for the full list, opened from the smiley (closed at first)', () => {
+    expect(html()).not.toContain('role="dialog"');
+    const file = src('components/LiveReactions.tsx');
+    expect(file).toContain('{QUICK_REACTIONS.map((e) => (');
+    expect(file).toContain("aria-label={all ? 'Fewer reactions' : 'All reactions'}");
+    expect(file).toContain('{all && REACTION_GROUPS.map((g) => (');
+  });
+
+  it('closes with Escape or a tap outside, not with a tap inside or another key', () => {
+    const doc = new EventTarget();
+    const closed: string[] = [];
+    const stop = watchTray(doc, () => control, (how) => closed.push(how));
+    tapAt(doc, inside);
+    key(doc, 'Enter');
+    expect(closed).toEqual([]);
+    tapAt(doc, { id: 'the feed' });
+    key(doc, 'Escape');
+    expect(closed).toEqual(['outside', 'escape']);
+    stop(); // once closed, it stops listening
+    tapAt(doc, { id: 'the feed' });
+    key(doc, 'Escape');
+    expect(closed).toEqual(['outside', 'escape']);
+    expect(pressedOutside(inside as unknown as EventTarget, null)).toBe(false); // not mounted: nothing to close
+  });
+
+  it('never goes off screen or over the score', () => {
+    // it grows up from the heart's bottom and stops 8 px under the scoreboard
+    expect(trayRoom(700, 300)).toBe(392);
+    expect(trayRoom(300, 320)).toBe(0);
+    expect(src('components/LiveReactions.tsx')).toContain('style={room === null ? undefined : { maxHeight: room }}');
+    // to the left of the heart, never wider than the space left of it
+    expect(css).toContain('width: min(20rem, calc(100vw - var(--dock-right) - 52px - 1.5rem));');
+    expect(src('components/LiveReactions.tsx')).toContain('reaction-tray absolute bottom-0 right-full mr-2 overflow-y-auto rounded-md');
   });
 });
 

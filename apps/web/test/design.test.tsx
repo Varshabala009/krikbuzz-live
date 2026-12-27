@@ -76,7 +76,7 @@ describe('one shared set of tokens', () => {
       /\$\{base\} bg-accent\/12 text-accent/, // the Live badge
       /selected \? 'bg-accent'|selected \? 'text-accent'/, // the selected tab
       /enabled \? 'bg-accent\/12 text-accent'/, // the voice, switched on
-      /text-base text-accent">Listening/, // the mic, live
+      /text-sm text-accent">Listening/, // the mic, live
     ];
     for (const f of files) {
       read(f).split('\n').forEach((line, i) => {
@@ -184,9 +184,14 @@ describe('the layout', () => {
   const app = read('App.tsx');
   it('wide: the page never scrolls; the feed and the side panel each scroll on their own and never hand the scroll on', () => {
     expect(app).toContain('lg:relative lg:flex lg:h-dvh lg:flex-col lg:overflow-hidden');
-    expect(screen).toContain('<div className="lg:scroll-own lg:min-h-0 lg:flex-1 lg:pr-16" data-scroll="feed">');
-    expect(screen).toMatch(/panel === 'chat' \? 'lg:flex lg:flex-col' : 'lg:scroll-own'/);
-    expect(read('components/ChatPanel.tsx')).toContain('lg:scroll-own lg:min-h-0 lg:flex-1" data-scroll="chat"');
+    expect(screen).toContain('<div className="lg:scroll-own lg:min-h-0 lg:flex-1" data-scroll="feed">');
+    expect(screen).toMatch(/panel === 'chat' \|\| panel === 'ask' \? 'lg:flex lg:flex-col' : 'lg:scroll-own'/);
+    expect(read('components/ChatPanel.tsx')).toContain('lg:scroll-own lg:min-h-0 lg:flex-1 lg:pb-0" data-scroll="chat"');
+    expect(read('components/AskPanel.tsx')).toContain('lg:scroll-own lg:min-h-0 lg:flex-1 lg:pb-3" data-scroll="ask"');
+    // the feed, a 72 px lane for the heart, then the side panel
+    expect(css).toContain('--lane-w: 4.5rem;');
+    expect(screen).toContain('lg:grid-cols-[minmax(0,1fr)_var(--lane-w)_var(--side-w)]');
+    expect(screen).toContain('lg:col-start-3');
     expect(css).toContain('@utility scroll-own { overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }');
   });
 

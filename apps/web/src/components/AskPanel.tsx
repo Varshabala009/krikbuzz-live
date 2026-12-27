@@ -105,11 +105,31 @@ export function AskPanel({ matchId, session, onJump, isLoaded }: { matchId: stri
   }
 
   return (
-    <div className="space-y-4 p-4">
-      <section aria-labelledby={`${id}-ask`}>
+    <div className="flex flex-col lg:min-h-0 lg:flex-1">
+      <section aria-labelledby={`${id}-ask`} className="px-4 pt-4">
         <h3 id={`${id}-ask`} className="text-base font-semibold">Ask the match</h3>
-        <p className="mt-1 text-base text-muted">Answers come from the balls bowled so far in this loop of the match. It will not guess the future.</p>
-        <form onSubmit={submit} className="mt-3 flex gap-2">
+        <p className="mt-0.5 text-sm text-muted">Answers come from the balls bowled so far in this loop of the match. It will not guess the future.</p>
+        <div className="mt-2 flex flex-wrap gap-2" aria-label="Example questions">
+          {EXAMPLES.map((q) => (
+            <button key={q} type="button" onClick={() => void ask(q)} disabled={busy} className="min-h-11 rounded-full bg-raised px-3 text-sm text-muted transition-colors hover:bg-line hover:text-primary active:bg-page">{q}</button>
+          ))}
+        </div>
+      </section>
+
+      {/* the answers scroll on their own on a wide screen; on a phone they leave room for the heart */}
+      <div className="px-4 pb-20 pt-3 lg:scroll-own lg:min-h-0 lg:flex-1 lg:pb-3" data-scroll="ask">
+        {history.length === 0 ? (
+          <p className="text-base text-muted">Your questions and their answers appear here.</p>
+        ) : (
+          <ol aria-label="Answers, newest first" aria-live="polite" className="space-y-3">
+            {history.map((h, i) => <AnswerCard key={h.id ?? history.length - i} exchange={h} onJump={onJump} isLoaded={isLoaded} {...(speaker.current?.supported ? { speaker: speaker.current } : {})} />)}
+          </ol>
+        )}
+      </div>
+
+      {/* the question box: fixed height (the heart is placed above it on a phone), pinned at the bottom */}
+      <div className="sticky bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] h-[var(--composer-h)] shrink-0 border-t border-line bg-surface px-4 pt-2 lg:static" data-composer>
+        <form onSubmit={submit} className="flex gap-2">
           <label htmlFor={`${id}-q`} className="sr-only">Your question</label>
           <input
             ref={input} id={`${id}-q`} value={question} maxLength={MAX_QUESTION} onChange={(e) => setQuestion(e.target.value)}
@@ -128,23 +148,12 @@ export function AskPanel({ matchId, session, onJump, isLoaded }: { matchId: stri
             {busy ? 'Asking…' : 'Ask'}
           </button>
         </form>
-        <div className="mt-2 flex flex-wrap gap-2" aria-label="Example questions">
-          {EXAMPLES.map((q) => (
-            <button key={q} type="button" onClick={() => void ask(q)} disabled={busy} className="min-h-11 rounded-full bg-raised px-3 text-sm text-muted transition-colors hover:bg-line hover:text-primary active:bg-page">{q}</button>
-          ))}
-        </div>
-        {listening && <p role="status" className="mt-2 text-base text-accent">Listening… say your question. Tap the microphone again to stop.</p>}
-        {voiceNote && <p role="status" className="mt-2 text-base text-warning">{voiceNote}</p>}
-        {error && <p role="alert" className="mt-2 text-base text-error">{error}</p>}
-      </section>
-
-      {history.length === 0 ? (
-        <p className="text-base text-muted">Your questions and their answers appear here.</p>
-      ) : (
-        <ol aria-label="Answers, newest first" aria-live="polite" className="space-y-3">
-          {history.map((h, i) => <AnswerCard key={h.id ?? history.length - i} exchange={h} onJump={onJump} isLoaded={isLoaded} {...(speaker.current?.supported ? { speaker: speaker.current } : {})} />)}
-        </ol>
-      )}
+        {/* one line under the box: an error first, then a voice note, then "Listening…" (full text on hover and for screen readers) */}
+        {error ? <p role="alert" className="mt-1 truncate text-sm text-error" title={error}>{error}</p>
+          : voiceNote ? <p role="status" className="mt-1 truncate text-sm text-warning" title={voiceNote}>{voiceNote}</p>
+            : listening ? <p role="status" className="mt-1 truncate text-sm text-accent">Listening… say your question. Tap the microphone again to stop.</p>
+              : null}
+      </div>
     </div>
   );
 }
