@@ -4,23 +4,7 @@ Krikbuzz Live is one Node process (Fastify) with one PostgreSQL database. The sa
 
 ## The parts
 
-```
-                ┌──────────────────────────── one Node process ─────────────────────────────┐
-                │                                                                            │
-  Simulator ──► │  DbSink.append()  ──BEGIN… INSERT ball, lock/score over… COMMIT──► Postgres │
-  (seeded       │        │ after commit, listeners (never awaited by the ball path):          │
-   script,      │        ├──► Hub.publish()  ── one JSON string ──► every socket in the room  │
-   one ball     │        ├──► CommentaryWorker.onBall()  (queue; 2 s AI budget or template)   │
-   per tick)    │        │        └── INSERT commentary ── Hub.publishExtra({type:commentary})│
-                │        └──► scoreOverPredictions() (inside the ingest transaction)          │
-                │                                                                            │
-  Browser ────► │  REST  /api/…  (auth, matches, balls?since, predictions, leaderboard,      │
-                │         chat, ask, simulate)                                               │
-          ◄───► │  WS    /ws?matchId=&since=[&extras=1]   replay from Postgres, then live    │
-          ◄──── │  static apps/web/dist (index.html no-cache; hashed assets immutable)       │
-                └────────────────────────────────────────────────────────────────────────────┘
-                            Gemini / Groq (optional, server-side keys only)
-```
+![Krikbuzz Live system architecture](docs/krikbuzz-architecture.png)
 
 | Folder | What lives there |
 | --- | --- |

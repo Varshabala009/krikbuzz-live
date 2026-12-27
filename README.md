@@ -68,6 +68,8 @@ No shared login is needed. Watch as a guest, or create a free fan account on the
 
 ## How it works
 
+![Krikbuzz Live system architecture](docs/krikbuzz-architecture.png)
+
 1. One Node process runs the REST API, the WebSocket hub, the match simulator and the AI workers, and serves the React app.
 2. The simulator plays one ball per tick. Each ball is stored in PostgreSQL with the next `seq` before it is sent.
 3. After the commit, the hub sends the ball to every fan of the match. Commentary is added afterwards and never holds up the ball.
