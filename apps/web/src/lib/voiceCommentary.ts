@@ -1,12 +1,14 @@
 import type { BallDto } from '@krikbuzz/shared';
-import type { Hype } from './hype.js';
-import { endsOver, eventOf } from './overView.js';
+import { endKindOf, factsOf, kindOf, LinePicker } from './voiceLines.js';
+import type { LineKind } from './voiceLines.js';
 
 /**
- * Voice commentary: the browser's own speech reads hype lines, fours, sixes, wickets and a short
- * score at each over end, for balls that arrive live. Off until the fan turns it on. It never
- * falls behind: one line speaking, at most one waiting (the newest important one), and a waiting
- * line older than 5 s is dropped. Kept free of React so fake speech can test every rule.
+ * Voice commentary: the browser's own speech gives a TV-style spoken line for balls that arrive
+ * live, written for the ear by voiceLines (never the feed text). Off until the fan turns it on.
+ * It never falls behind: one line speaking, at most one waiting (the newest important one), a
+ * waiting line is dropped when the next ball arrives (or after 5 s), and an old ball is ignored.
+ * Ordinary balls are spoken only into silence, so a big line always finishes; a wicket may cut
+ * in. Kept free of React so fake speech can test every rule.
  */
 
 /** The part of speechSynthesis that is used. */
@@ -23,49 +25,59 @@ export const MAX_WAIT_MS = 5000;
 /** a line still "speaking" after this long has been lost (its end event never came) */
 export const LOST_AFTER_MS = 15_000;
 
-/** Indian English first, then any English voice; null if there is none. */
+/** An English (India) "Natural" voice first, then any en-IN voice, then any English voice; null if none. */
 export function pickVoice(voices: readonly SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
   const lang = (v: SpeechSynthesisVoice) => (v.lang ?? '').replace('_', '-').toLowerCase();
-  return voices.find((v) => lang(v) === 'en-in') ?? voices.find((v) => lang(v).startsWith('en')) ?? null;
+  const india = voices.filter((v) => lang(v) === 'en-in');
+  return india.find((v) => /natural/i.test(v.name ?? '')) ?? india[0] ?? voices.find((v) => lang(v).startsWith('en')) ?? null;
 }
 
-/** 0: a short call for an ordinary ball (never queued); 1: over-end score; 2: four or six; 3: wicket or hype */
+/** 0: an ordinary ball (never queued); 1: over or innings end; 2: four or six; 3: wicket */
 export type Priority = 0 | 1 | 2 | 3;
-/** big: a four, six, wicket or hype line, which may cut in on a short call */
-export interface Line { text: string; priority: Priority; seq: number; at: number; excited: boolean; interrupt: boolean; big?: boolean }
+/** big: a four, six or wicket, which may cut in on a less important line */
+export interface Line { text: string; kind: LineKind | 'on'; priority: Priority; seq: number; cycle: number; at: number; interrupt: boolean; big?: boolean }
 
-const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'];
-const counted = (n: number, one: string, many: string) => (n === 1 ? `${one}.` : `${WORDS[n] ?? n} ${many}.`);
+/** Delivery by kind: faster and higher for sixes and wickets, calmer for ordinary balls. */
+export const DELIVERY: Record<LineKind | 'on', { rate: number; pitch: number }> = {
+  six: { rate: 1.15, pitch: 1.25 },
+  wicket: { rate: 1.12, pitch: 1.2 },
+  four: { rate: 1.08, pitch: 1.12 },
+  matchEnd: { rate: 1.06, pitch: 1.12 },
+  inningsEnd: { rate: 1.02, pitch: 1.05 },
+  overEnd: { rate: 1, pitch: 1 },
+  on: { rate: 1, pitch: 1 },
+  dot: { rate: 0.95, pitch: 0.95 },
+  single: { rate: 0.95, pitch: 0.95 },
+  runs: { rate: 0.97, pitch: 0.97 },
+  wide: { rate: 0.95, pitch: 0.95 },
+  noball: { rate: 1, pitch: 1 },
+  byes: { rate: 0.95, pitch: 0.95 },
+};
 
-/** The very short call for an ordinary ball, from its exact runs and extras. */
-export function shortCall(ball: BallDto): string {
-  const n = ball.totalRuns;
-  switch (ball.extraType) {
-    case 'wide': return n === 1 ? 'Wide.' : `Wide, ${(WORDS[n] ?? String(n)).toLowerCase()} runs.`;
-    case 'noball': return n === 1 ? 'No ball.' : `No ball, ${(WORDS[n] ?? String(n)).toLowerCase()} runs.`;
-    case 'legbye': return counted(ball.extraRuns, 'Leg bye', 'leg byes');
-    case 'bye': return counted(ball.extraRuns, 'Bye', 'byes');
-    default: return n === 0 ? 'Dot ball.' : counted(n, 'One run', 'runs');
-  }
-}
+const PRIORITY: Record<LineKind, Priority> = {
+  wicket: 3, six: 2, four: 2, matchEnd: 1, inningsEnd: 1, overEnd: 1,
+  dot: 0, single: 0, runs: 0, wide: 0, noball: 0, byes: 0,
+};
 
 /**
- * What to say for a ball, or null. A hype line, when there is one, is all that is said. Never
- * waits for an AI line: only the ball's own facts and the server's score.
+ * The lines for the last held ball, in the order to say them: the ball's own line, then the over
+ * or innings end. An ordinary ball that ends an over gets only the end line.
  */
-export function lineFor(ball: BallDto, hype: Hype | null, now: number): Line | null {
-  const event = eventOf(ball);
-  const overEnd = endsOver(ball);
-  const score = `${ball.score.runs} for ${ball.score.wickets}`;
-  const base = { seq: ball.seq, at: now, excited: event === 'six' || event === 'wicket', interrupt: event === 'wicket' };
-  if (hype) return { ...base, text: hype.text, priority: 3, big: true };
-  const said = event === 'wicket' ? `Wicket! ${ball.wicket?.playerOut ?? ball.striker} is out.`
-    : event === 'six' ? `Six! ${ball.striker}.`
-      : event === 'four' ? `Four! ${ball.striker}.`
-        : null;
-  const endText = overEnd ? (ball.score.status !== 'in_progress' ? `End of the innings: ${score}.` : `End of over ${ball.over + 1}: ${score}.`) : null;
-  if (!said && !endText) return { ...base, text: shortCall(ball), priority: 0 };
-  return { ...base, text: [said, endText].filter(Boolean).join(' '), priority: said ? (event === 'wicket' ? 3 : 2) : 1, big: said !== null };
+export function linesFor(held: readonly BallDto[], picker: LinePicker, now: number): Line[] {
+  const facts = factsOf(held);
+  if (!facts) return [];
+  const { ball } = facts;
+  const make = (kind: LineKind): Line | null => {
+    const text = picker.pick(kind, facts);
+    const priority = PRIORITY[kind];
+    return text === null ? null : { text, kind, priority, seq: ball.seq, cycle: ball.cycle, at: now, interrupt: kind === 'wicket', big: priority >= 2 };
+  };
+  const kind = kindOf(ball);
+  const end = endKindOf(ball);
+  const out: (Line | null)[] = [];
+  if (PRIORITY[kind] > 0 || !end) out.push(make(kind));
+  if (end) out.push(make(end));
+  return out.filter((l): l is Line => l !== null);
 }
 
 export type Blocker = 'hidden' | 'offline' | 'speech';
@@ -78,12 +90,17 @@ export class VoiceCommentary {
   waiting: Line | null = null;
   private readonly blockers = new Set<Blocker>();
   private utterance: SpeechSynthesisUtterance | null = null;
+  /** the newest ball handled, so an older one is never spoken */
+  private last: { cycle: number; seq: number } | null = null;
+  readonly picker: LinePicker;
 
   constructor(
     private readonly synth: CommentarySynth | null,
     private readonly makeUtterance: (text: string) => SpeechSynthesisUtterance,
     private readonly now: () => number = () => Date.now(),
+    rand: () => number = Math.random,
   ) {
+    this.picker = new LinePicker(rand);
     this.unavailable = synth ? null : 'This browser cannot speak.';
   }
 
@@ -94,12 +111,12 @@ export class VoiceCommentary {
 
   get blocked(): boolean { return this.blockers.size > 0; }
 
-  /** The fan's button. Turning it on says "Commentary on"; off stops at once. */
+  /** The fan's button. Turning it on says "Commentary on" (only a wicket cuts it short); off stops at once. */
   setEnabled(on: boolean): void {
     if (this.unavailable) return;
     this.enabled = on;
     this.stopAll();
-    if (on && !this.blocked) this.start({ text: 'Commentary on', priority: 1, seq: 0, at: this.now(), excited: false, interrupt: false });
+    if (on && !this.blocked) this.start({ text: 'Commentary on', kind: 'on', priority: 2, seq: 0, cycle: 0, at: this.now(), interrupt: false });
   }
 
   /** Hidden tab, lost connection, or the mic / an Ask answer in use: stop; resume with new balls only. */
@@ -107,19 +124,32 @@ export class VoiceCommentary {
     if (on) { this.blockers.add(reason); this.stopAll(); } else this.blockers.delete(reason);
   }
 
-  /** A ball that arrived live (never a replayed one). Returns at once: nothing here waits. */
-  onLiveBall(ball: BallDto, hype: Hype | null): void {
+  /**
+   * A ball that arrived live (never a replayed one): the held balls, newest last, so the line
+   * can use exact figures. Returns at once: nothing here waits.
+   */
+  onLiveBall(held: readonly BallDto[]): void {
     if (!this.enabled || this.blocked || this.unavailable) return;
-    const line = lineFor(ball, hype, this.now());
-    if (!line) return;
+    const ball = held.at(-1);
+    if (!ball) return;
+    // never an old ball: one at or before the newest already handled, in the same loop
+    if (this.last && ball.cycle === this.last.cycle && ball.seq <= this.last.seq) return;
+    this.last = { cycle: ball.cycle, seq: ball.seq };
     // the browser can drop an utterance without ever firing end or error; then this line would
     // stay "speaking" forever and every moment after it would only wait, never be heard
     if (this.speaking && this.lost(this.speaking)) { this.speaking = null; this.utterance = null; this.waiting = null; }
-    // a short call: only into silence, never queued
+    // a line still waiting from an earlier ball is old now: never said after the next ball
+    if (this.waiting && (this.waiting.cycle !== ball.cycle || this.waiting.seq !== ball.seq)) this.waiting = null;
+    for (const line of linesFor(held, this.picker, this.now())) this.offer(line);
+  }
+
+  private offer(line: Line): void {
+    // an ordinary ball: only into silence, never queued
     if (line.priority === 0) { if (!this.speaking && !this.waiting) this.start(line); return; }
     if (!this.speaking) { this.start(line); return; }
-    // a big moment cuts in on a short call
-    if (line.big && this.speaking.priority === 0) { this.stopAll(); this.start(line); return; }
+    // a four, six or wicket cuts in on anything less important (an ordinary call, an over's score)
+    if (line.big && this.speaking.priority < line.priority) { this.stopAll(); this.start(line); return; }
+    // a wicket cuts in on anything but another wicket
     if (line.interrupt && !this.speaking.interrupt) { this.stopAll(); this.start(line); return; }
     // one waiting line: always the newest important one
     if (!this.waiting || line.priority >= this.waiting.priority || this.now() - this.waiting.at > MAX_WAIT_MS) this.waiting = line;
@@ -136,8 +166,8 @@ export class VoiceCommentary {
     const voice = this.voice; // fresh: none found yet still speaks, as en-IN
     u.lang = voice?.lang.replace('_', '-') ?? 'en-IN';
     if (voice) u.voice = voice;
-    u.rate = line.excited ? 1.15 : 1.05;
-    u.pitch = line.excited ? 1.2 : 1;
+    u.rate = DELIVERY[line.kind].rate;
+    u.pitch = DELIVERY[line.kind].pitch;
     u.onend = () => { if (this.utterance === u) this.next(); };
     u.onerror = u.onend;
     this.utterance = u;

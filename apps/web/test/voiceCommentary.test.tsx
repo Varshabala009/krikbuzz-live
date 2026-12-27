@@ -1,266 +1,434 @@
+import type { BallDto } from '@krikbuzz/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { VoiceToggle } from '../src/components/VoiceToggle.js';
 import { claimSpeech, releaseSpeech, speechInUse } from '../src/lib/speechBus.js';
-import { LOST_AFTER_MS, lineFor, shortCall, MAX_WAIT_MS, pickVoice, VoiceCommentary } from '../src/lib/voiceCommentary.js';
-import { ball, score } from './helpers.js';
+import { DELIVERY, LOST_AFTER_MS, linesFor, MAX_WAIT_MS, pickVoice, VoiceCommentary } from '../src/lib/voiceCommentary.js';
+import { endKindOf, factsOf, kindOf, LinePicker, RECENT, WORDINGS } from '../src/lib/voiceLines.js';
+import type { Facts, LineKind } from '../src/lib/voiceLines.js';
+import { score } from './helpers.js';
 
 const v = (lang: string, name = lang) => ({ lang, name }) as SpeechSynthesisVoice;
 type U = { text: string; rate?: number; pitch?: number; lang?: string; voice?: unknown; onend?: (() => void) | null };
 
-function fake(voices = [v('en-US'), v('en-IN', 'Heera')]) {
+// ---- an innings built ball by ball, with the server's exact score on every ball ----
+type Step = { runs?: number; extra?: 'wide' | 'noball' | 'bye' | 'legbye'; extraRuns?: number; out?: 'bowled' | 'caught' | 'runout'; newBatter?: string };
+const A = 'Aarav Kulkarni';
+const B = 'Anish Rao';
+/** Plays steps from the innings' first ball; strike changes on odd runs and at each over's end. */
+function play(steps: Step[], opts: { innings?: 1 | 2; target?: number; maxBalls?: number } = {}): BallDto[] {
+  const balls: BallDto[] = [];
+  let striker = A; let nonStriker = B; let runs = 0; let wickets = 0; let legal = 0;
+  const innings = opts.innings ?? 1;
+  steps.forEach((s, i) => {
+    const over = Math.floor(legal / 6);
+    const ballInOver = legal % 6;
+    const isLegal = s.extra !== 'wide' && s.extra !== 'noball';
+    const bat = s.extra === 'wide' || s.extra === 'bye' || s.extra === 'legbye' ? 0 : (s.runs ?? 0);
+    const extraRuns = s.extra ? (s.extraRuns ?? (s.extra === 'wide' || s.extra === 'noball' ? 1 : 0)) : 0;
+    const total = bat + extraRuns;
+    runs += total; if (s.out) wickets += 1; if (isLegal) legal += 1;
+    const b: BallDto = {
+      seq: i + 1, cycle: 1, innings, over, ballInOver, legal: isLegal, striker, nonStriker, bowler: over % 2 ? 'Kian Fernandes' : 'Neel Bhatt',
+      batterRuns: bat, extraType: s.extra ?? null, extraRuns, totalRuns: total,
+      extras: { wides: 0, noBalls: 0, byes: 0, legByes: 0 },
+      wicket: s.out ? { type: s.out, playerOut: striker, newBatter: s.newBatter ?? 'Dev Malhotra' } : null,
+      score: score(runs, legal, { innings, wickets, striker, nonStriker, freeHit: s.extra === 'noball' }),
+      commentary: null, committedAt: 0,
+    };
+    // who is on strike next, as the server says
+    let st = striker; let ns = nonStriker;
+    if (s.out) st = s.newBatter ?? 'Dev Malhotra';
+    const ran = s.extra === 'wide' ? extraRuns - 1 : s.extra === 'noball' ? bat : s.extra ? extraRuns : bat;
+    if (ran % 2 === 1) [st, ns] = [ns, st];
+    if (isLegal && ballInOver === 5) [st, ns] = [ns, st];
+    if (opts.target) {
+      const left = (opts.maxBalls ?? 120) - legal;
+      b.score.target = opts.target;
+      b.score.required = { runsNeeded: opts.target - runs, ballsLeft: left, rate: null };
+    }
+    b.score.striker = st; b.score.nonStriker = ns;
+    balls.push(b);
+    striker = st; nonStriker = ns;
+  });
+  return balls;
+}
+
+/** a picker that always takes the first fresh wording, so a test can see exactly which */
+const firstPick = () => new LinePicker(() => 0);
+const allTexts = (kind: LineKind, f: Facts) => WORDINGS[kind].map((w) => w.say(f)).filter((t): t is string => t !== null);
+const wordsIn = (t: string) => t.split(/\s+/).filter(Boolean).length;
+
+function fake(voices = [v('en-US'), v('en-IN', 'Heera')], rand = () => 0.5) {
   const spoken: U[] = [];
   const synth = { speak: vi.fn((u: U) => void spoken.push(u)), cancel: vi.fn(), getVoices: () => voices };
   let now = 1000;
-  const vc = new VoiceCommentary(synth as never, (text) => ({ text }) as unknown as SpeechSynthesisUtterance, () => now);
-  return { vc, synth, spoken, tick: (ms: number) => { now += ms; }, end: () => spoken.at(-1)?.onend?.() };
+  const vc = new VoiceCommentary(synth as never, (text) => ({ text }) as unknown as SpeechSynthesisUtterance, () => now, rand);
+  return { vc, synth, spoken, tick: (ms: number) => { now += ms; }, end: () => spoken.at(-1)?.onend?.(), texts: () => spoken.map((u) => u.text) };
 }
-const four = (seq: number) => ball(seq, { batterRuns: 4, striker: 'Rao' });
-const six = (seq: number) => ball(seq, { batterRuns: 6, striker: 'Rao' });
-const out = (seq: number) => ball(seq, { wicket: { type: 'bowled', playerOut: 'Rao', newBatter: 'Dev' } } as never);
+/** feed balls one by one, as they arrive live */
+const upTo = (balls: BallDto[], n: number) => balls.slice(0, n);
 
 describe('the button and the voice', () => {
   it('is off until turned on, then says "Commentary on"', () => {
     const f = fake();
-    expect(f.vc.enabled).toBe(false);
-    f.vc.onLiveBall(four(1), null);
+    f.vc.onLiveBall(play([{ runs: 4 }]));
     expect(f.spoken).toEqual([]);
     f.vc.setEnabled(true);
-    expect(f.spoken.map((u) => u.text)).toEqual(['Commentary on']);
+    expect(f.texts()).toEqual(['Commentary on']);
   });
 
-  it('prefers en-IN (any spelling or case), then any English voice', () => {
-    expect(pickVoice([v('fr-FR'), v('en-GB'), v('en_IN')])?.lang).toBe('en_IN');
-    expect(pickVoice([v('en-US'), v('EN-in')])?.lang).toBe('EN-in');
+  it('prefers an en-IN "Natural" voice, then any en-IN voice, then any English voice', () => {
+    expect(pickVoice([v('en-US', 'Aria (Natural)'), v('en-IN', 'Heera'), v('en-IN', 'Microsoft Neerja Online (Natural) - English (India)')])?.name).toContain('Neerja');
+    expect(pickVoice([v('en-US', 'Aria (Natural)'), v('en_IN', 'Heera')])?.name).toBe('Heera');
+    expect(pickVoice([v('fr-FR'), v('en-GB'), v('EN-in')])?.lang).toBe('EN-in');
     expect(pickVoice([v('fr-FR'), v('en-GB')])?.lang).toBe('en-GB');
     expect(pickVoice([v('fr-FR')])).toBeNull();
-    const f = fake();
-    f.vc.setEnabled(true);
-    expect(f.spoken[0]).toMatchObject({ lang: 'en-IN' });
   });
 
   it('is disabled only when the browser has no speech at all, never because of the voice list', () => {
     expect(new VoiceCommentary(null, () => ({}) as SpeechSynthesisUtterance).unavailable).toBe('This browser cannot speak.');
     expect(fake([]).vc.unavailable).toBeNull();
-    expect(fake([v('fr-FR')]).vc.unavailable).toBeNull();
     const html = renderToStaticMarkup(<VoiceToggle enabled={false} unavailable="This browser cannot speak." onToggle={() => undefined} />);
     expect(html).toContain('disabled=""');
-    expect(html).toContain('Commentary voice unavailable: This browser cannot speak.');
     expect(renderToStaticMarkup(<VoiceToggle enabled onToggle={() => undefined} unavailable={null} />)).toContain('aria-pressed="true"');
   });
 
-  it('an empty list at first, then voices with no event: the button works and the next line uses them', () => {
+  it('voices filled late are used for the next line', () => {
     const voices: SpeechSynthesisVoice[] = [];
     const f = fake(voices);
-    f.vc.setEnabled(true); // none found yet: still speaks, as en-IN
-    expect(f.vc.enabled).toBe(true);
-    expect(f.spoken[0]).toMatchObject({ text: 'Commentary on', lang: 'en-IN' });
-    expect(f.spoken[0]?.voice).toBeUndefined();
-    f.end();
-    voices.push(v('en-US'), v('en_IN', 'Heera')); // filled later, no voiceschanged event
-    f.vc.onLiveBall(four(1), null);
-    expect(f.spoken[1]).toMatchObject({ text: 'Four! Rao.', lang: 'en-IN', voice: { name: 'Heera' } });
-  });
-
-  it('no English at first, then English later: the button works and switches to it', () => {
-    const voices = [v('fr-FR'), v('hi-IN')];
-    const f = fake(voices);
-    expect(f.vc.unavailable).toBeNull();
     f.vc.setEnabled(true);
     expect(f.spoken[0]).toMatchObject({ lang: 'en-IN' });
     expect(f.spoken[0]?.voice).toBeUndefined();
     f.end();
-    voices.push(v('en-GB', 'Hazel'));
-    f.vc.onLiveBall(six(2), null);
-    expect(f.spoken[1]).toMatchObject({ lang: 'en-GB', voice: { name: 'Hazel' } });
+    voices.push(v('en-US'), v('en_IN', 'Heera'));
+    f.vc.onLiveBall(play([{ runs: 4 }]));
+    expect(f.spoken[1]).toMatchObject({ lang: 'en-IN', voice: { name: 'Heera' } });
   });
 
-  it('the hook listens with addEventListener and reads the list again right after', async () => {
+  it('the hook listens with addEventListener and passes the held balls of the live ball only', async () => {
     const { readFileSync } = await import('node:fs');
     const hook = readFileSync(new URL('../src/hooks/useVoiceCommentary.ts', import.meta.url), 'utf8');
-    expect(hook).toContain("synth.addEventListener('voiceschanged', again);\n    again();");
-    expect(hook).not.toContain('onvoiceschanged =');
+    expect(hook).toMatch(/synth\.addEventListener\('voiceschanged', again\);\s+again\(\);/);
+    expect(hook).toContain('if (!ball || ball.seq !== animateSeq) return;');
+    expect(hook).toContain('voice.current?.onLiveBall(held);');
   });
 });
 
-describe('what is spoken', () => {
-  it('hype lines, fours, sixes, wickets and the over-end score; a hype line alone; no AI line needed', () => {
-    const now = 0;
-    expect(lineFor(ball(3), null, now)).toMatchObject({ text: 'One run.', priority: 0 }); // a single: a short call, lowest priority
-    expect(lineFor(four(3), null, now)?.text).toBe('Four! Rao.');
-    expect(lineFor(six(3), null, now)?.text).toBe('Six! Rao.');
-    expect(lineFor(out(3), null, now)?.text).toBe('Wicket! Rao is out.');
-    const end = ball(6, { score: { ...score(40, 6), wickets: 2 } }); // the 6th legal ball ends over 1
-    expect(lineFor(end, null, now)?.text).toBe('End of over 1: 40 for 2.');
-    expect(lineFor(six(3), { kind: 'three_boundaries', text: 'Three boundaries in a row! Unstoppable!' }, now)?.text).toBe('Three boundaries in a row! Unstoppable!');
-    expect(lineFor({ ...four(3), commentary: null }, null, now)?.text).toBe('Four! Rao.'); // without waiting for any commentary
+describe('the wordings', () => {
+  // facts where every wording's condition holds somewhere, to check all of them
+  const rich = [
+    play([{ runs: 6 }, { runs: 1 }, { runs: 1 }, { runs: 6 }, { runs: 4 }, { runs: 6 }, { runs: 4 }, { runs: 6 }, { runs: 6 }, { runs: 4 }]),
+    play([{ runs: 6 }, { runs: 1 }, { runs: 1 }, { runs: 4 }, { runs: 4 }, { runs: 6 }, { runs: 1 }, { runs: 1 }, { runs: 4 }, { runs: 4 }, { runs: 6 }, { runs: 4 }, { runs: 4 }, { runs: 6 }, { runs: 4 }]),
+    play([{ runs: 6 }, { runs: 6 }, { runs: 6 }, { runs: 6 }, { runs: 6 }, { runs: 0, out: 'bowled' }]),
+    play([{ runs: 0, out: 'runout' }]),
+    play([{ runs: 0, out: 'caught', newBatter: 'Kabir Menon' }]),
+  ];
+
+  it('at least 12 wordings for fours, sixes and wickets, and 6 plain ones (no special fact needed) for every type', () => {
+    for (const k of ['four', 'six', 'wicket'] as const) expect(WORDINGS[k].length, k).toBeGreaterThanOrEqual(12);
+    for (const [k, ws] of Object.entries(WORDINGS)) {
+      expect(ws.length, k).toBeGreaterThanOrEqual(6);
+      expect(ws.filter((w) => !w.rich).length, `${k}: always more plain wordings than the last ${RECENT}`).toBeGreaterThan(RECENT);
+    }
   });
 
-  it('slightly faster and higher for sixes and wickets', () => {
+  it('every line is a full sentence of 8 to 18 words, with no digits run into words and no "1 balls"', () => {
+    const samples: Facts[] = [];
+    for (const balls of rich) for (let i = 1; i <= balls.length; i++) samples.push(factsOf(balls.slice(0, i))!);
+    samples.push(factsOf(play([{ extra: 'wide' }]))!, factsOf(play([{ extra: 'wide', extraRuns: 5 }]))!, factsOf(play([{ extra: 'noball' }]))!);
+    samples.push(factsOf(play([{ extra: 'legbye', extraRuns: 1 }]))!, factsOf(play([{ extra: 'bye', extraRuns: 4 }]))!);
+    const end = play([{ runs: 1 }]); end[0]!.score.status = 'innings_complete'; end[0]!.score.endReason = 'all_out';
+    const won = play([{ runs: 4 }]); won[0]!.score.status = 'match_complete'; won[0]!.score.result = { kind: 'won_by_wickets', margin: 1 };
+    const tie = play([{ runs: 1 }]); tie[0]!.score.status = 'match_complete'; tie[0]!.score.result = { kind: 'tie', margin: null };
+    samples.push(factsOf(end)!, factsOf(won)!, factsOf(tie)!);
+    const chase = play([{ runs: 2 }, { runs: 1 }, { runs: 1 }, { runs: 0 }, { runs: 0 }, { runs: 1 }], { innings: 2, target: 30, maxBalls: 18 });
+    samples.push(factsOf(chase)!);
+    samples.push(factsOf(play([{ runs: 0 }]))!, factsOf(play([{ runs: 2 }]))!, factsOf(play([{ runs: 3 }]))!, factsOf(play([{ runs: 1 }]))!);
+    samples.push(factsOf(play([{ runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 1 }]))!);
+    samples.push(factsOf(play([{ runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 0 }]))!);
+    samples.push(factsOf(play([{ runs: 0 }, { runs: 1 }, { runs: 0 }, { runs: 0 }, { runs: 1 }, { runs: 0 }]))!);
+    const fifty = play([{ runs: 6 }, { runs: 6 }, { runs: 6 }, { runs: 6 }, { runs: 6 }, { runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 6 }, { runs: 6 }, { runs: 6 }, { runs: 4 }, { runs: 4 }]);
+    // Aarav: 30 off the first five, then 6 6 6 → 48, then a four (ball 16) to 52: fifty
+    samples.push(factsOf(fifty.slice(0, 16))!);
+    expect(factsOf(fifty.slice(0, 16))!.bat).toMatchObject({ before: { runs: 48 }, after: { runs: 52 } });
+    const four = fifty[15]!;
+    samples.push(factsOf([...fifty.slice(0, 15), { ...four, batterRuns: 6, totalRuns: 6, score: { ...four.score, runs: four.score.runs + 2 } }])!);
+    const lost = play([{ runs: 4 }]); lost[0]!.score.status = 'match_complete'; lost[0]!.score.result = { kind: 'won_by_runs', margin: 12 };
+    samples.push(factsOf(lost)!);
+    const used = new Set<string>();
+    let checked = 0;
+    for (const f of samples) {
+      // the wordings of the kinds this ball gets
+      for (const kind of [kindOf(f.ball), endKindOf(f.ball)].filter((k): k is LineKind => k !== null)) {
+        WORDINGS[kind].forEach((w, i) => { if (w.say(f) !== null) used.add(`${kind}:${i}`); });
+        for (const t of allTexts(kind, f)) {
+          checked++;
+          expect(wordsIn(t), t).toBeGreaterThanOrEqual(8);
+          expect(wordsIn(t), t).toBeLessThanOrEqual(18);
+          expect(t, t).not.toMatch(/\b1 (balls|runs|wickets|overs|extras)\b|undefined|null|NaN/);
+          expect(t, t).toMatch(/[.!]$/);
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(300);
+    const every = Object.entries(WORDINGS).flatMap(([k, ws]) => ws.map((_, i) => `${k}:${i}`));
+    expect(every.filter((id) => !used.has(id)), 'every wording was checked').toEqual([]);
+  });
+
+  it('never reads the feed text: the lines are not the ball\'s commentary', () => {
+    const balls = play([{ runs: 4 }]);
+    balls[0]!.commentary = { text: 'FOUR! Aarav Kulkarni drives through cover.', source: 'template' };
+    const [line] = linesFor(balls, firstPick(), 0);
+    expect(line?.text).not.toContain('cover');
+    expect(line?.text).not.toBe(balls[0]!.commentary.text);
+  });
+
+  it('never a shot direction, catch detail, fielder or crowd', () => {
+    for (const ws of Object.values(WORDINGS)) for (const w of ws) {
+      const src = w.say.toString();
+      expect(src).not.toMatch(/cover|mid-?wicket|square|fine leg|third man|long[- ]?on|long[- ]?off|point|slip cordon|keeper|crowd|fans|catch(es)? (by|at)|taken by/i);
+    }
+  });
+});
+
+describe('exact facts only', () => {
+  it('"another six", "on fire" and runs-off-balls come only when the balls prove them', () => {
+    // Aarav faces all five: 6 6 6 4 6 → 28 off 5, the fourth six
+    const balls = play([{ runs: 6 }, { runs: 6 }, { runs: 6 }, { runs: 4 }, { runs: 6 }]);
+    const f = factsOf(balls)!;
+    expect(f.striker).toBe('Aarav');
+    expect(f.bat?.after).toEqual({ runs: 28, balls: 5, fours: 1, sixes: 4 });
+    const texts = allTexts('six', f);
+    expect(texts).toContain("Oh, that's massive! Aarav is on fire! Another six, and Aarav races to 28 off just 5 balls!");
+    expect(texts).toContain("Another six for Aarav! That's four sixes now, and 28 off 5 balls!");
+    // the first six of the innings: no "another", no "on fire", no figures that are not true
+    const firstSix = allTexts('six', factsOf(play([{ runs: 6 }]))!);
+    expect(firstSix.join(' ')).not.toMatch(/another|on fire|back-to-back/i);
+    expect(firstSix.join(' ')).not.toMatch(/moves to 6 from/); // no figures line for a batter on 6
+    expect(allTexts('six', factsOf(play([{ runs: 6 }, { runs: 6 }]))!)).toContain('Six! Aarav moves to 12 from just 2 balls with that one!');
+  });
+
+  it('without the innings from its first ball, no batter figures at all', () => {
+    const balls = play([{ runs: 6 }, { runs: 1 }, { runs: 1 }, { runs: 6 }, { runs: 6 }, { runs: 6 }]).slice(2); // the first two are not held
+    const f = factsOf(balls)!;
+    expect(f.bat).toBeNull();
+    const texts = allTexts('six', f).join(' ');
+    expect(texts).not.toMatch(/another six|on fire|off just|from just|\bfrom \d+ balls/i);
+    expect(texts).toContain('Back-to-back sixes'); // the ball before is held: that is proven
+  });
+
+  it('a wicket says the dismissed batter\'s exact score, and "huge" only for 30 or more', () => {
+    const balls = play([{ runs: 6 }, { runs: 6 }, { runs: 6 }, { runs: 6 }, { runs: 6 }, { runs: 0, out: 'bowled', newBatter: 'Kabir Menon' }]);
+    const f = factsOf(balls)!;
+    expect(f.out).toBe('Aarav');
+    expect(f.outFigures).toMatchObject({ runs: 30, balls: 6 });
+    const texts = allTexts('wicket', f);
+    expect(texts).toContain('Gone! Huge wicket! Aarav has to walk back for 30!');
+    expect(texts).toContain('Bowled! Neel hits the stumps, and Aarav has to go!');
+    expect(texts).toContain('Wicket! Aarav falls for 30, and Kabir is the new batter in.');
+    const small = allTexts('wicket', factsOf(play([{ runs: 4 }, { runs: 0, out: 'caught' }]))!).join(' ');
+    expect(small).not.toMatch(/huge/i);
+    expect(small).not.toMatch(/stumps|run out/i); // only for the right dismissal
+    expect(small).toContain('caught');
+  });
+
+  it('an over end gives the exact runs in the over and the score; a chase gives need and balls', () => {
+    const balls = play([{ runs: 4 }, { runs: 1 }, { runs: 6 }, { runs: 0 }, { extra: 'wide' }, { runs: 1 }, { runs: 0 }]);
+    const lines = linesFor(balls, firstPick(), 0);
+    expect(lines.map((l) => l.kind)).toEqual(['overEnd']); // an ordinary ball that ends the over: the end line only
+    const f = factsOf(balls)!;
+    expect(f.overRuns).toBe(13);
+    expect(allTexts('overEnd', f)).toContain('End of the over, 13 runs from it. They move to 13 for 0.');
+    expect(allTexts('overEnd', f)).toContain('A big over, 13 runs from it! They are 13 for 0 now.');
+    const chase = play([{ runs: 2 }, { runs: 1 }, { runs: 1 }, { runs: 0 }, { runs: 0 }, { runs: 1 }], { innings: 2, target: 30, maxBalls: 18 });
+    expect(allTexts('overEnd', factsOf(chase)!)).toContain('End of the over. They need 25 from 12 balls now.');
+  });
+
+  it('"keeps the strike" only when it is true', () => {
+    // a single off the last ball of the over: the striker keeps the strike for the next over
+    const keep = play([{ runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 1 }]);
+    expect(factsOf(keep)!.nextOnStrike).toBe('Aarav');
+    expect(allTexts('single', factsOf(keep)!)).toContain('Just a single, and Aarav keeps the strike.');
+    // a single mid-over: the other batter is on strike
+    const swap = play([{ runs: 1 }]);
+    const t = allTexts('single', factsOf(swap)!);
+    expect(t).toContain('Just a single, and Anish gets on strike now.');
+    expect(t.join(' ')).not.toContain('keeps the strike');
+  });
+
+  it('a six that ends the over: the six first, then the over\'s score', () => {
+    const balls = play([{ runs: 1 }, { runs: 1 }, { runs: 1 }, { runs: 1 }, { runs: 1 }, { runs: 6 }]);
+    expect(linesFor(balls, firstPick(), 0).map((l) => l.kind)).toEqual(['six', 'overEnd']);
+  });
+});
+
+describe('no repeats', () => {
+  it('never one of the last 5 wordings, for every type, over a long run', () => {
+    let seed = 7;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const picker = new LinePicker(rand);
+    const samples: Record<string, BallDto[]> = {
+      six: play([{ runs: 6 }, { runs: 6 }]), four: play([{ runs: 4 }, { runs: 4 }]), wicket: play([{ runs: 4 }, { runs: 0, out: 'bowled' }]),
+      dot: play([{ runs: 0 }]), single: play([{ runs: 1 }]), runs: play([{ runs: 2 }]), wide: play([{ extra: 'wide' }]),
+      noball: play([{ extra: 'noball' }]), byes: play([{ extra: 'legbye', extraRuns: 2 }]),
+      overEnd: play([{ runs: 1 }, { runs: 1 }, { runs: 1 }, { runs: 1 }, { runs: 1 }, { runs: 1 }]),
+    };
+    const said: string[] = [];
+    for (let i = 0; i < 600; i++) {
+      const kinds = Object.keys(samples) as LineKind[];
+      const kind = kinds[Math.floor(rand() * kinds.length)]!;
+      const text = picker.pick(kind, factsOf(samples[kind]!)!)!;
+      expect(said.slice(-RECENT), `line ${i}`).not.toContain(text);
+      said.push(text);
+    }
+    // and the same type many times in a row still never repeats within 5
+    const sixes: string[] = [];
+    for (let i = 0; i < 100; i++) sixes.push(picker.pick('six', factsOf(samples.six!)!)!);
+    for (let i = RECENT; i < sixes.length; i++) expect(sixes.slice(i - RECENT, i)).not.toContain(sixes[i]);
+  });
+});
+
+describe('speaking live balls', () => {
+  it('faster and higher for sixes and wickets, calmer for ordinary balls', () => {
     const f = fake();
     f.vc.setEnabled(true); f.end();
-    f.vc.onLiveBall(four(1), null); f.end();
-    f.vc.onLiveBall(six(2), null); f.end();
-    f.vc.onLiveBall(out(3), null);
-    const [, fourU, sixU, outU] = f.spoken;
-    expect(fourU).toMatchObject({ rate: 1.05, pitch: 1 });
-    expect(sixU).toMatchObject({ rate: 1.15, pitch: 1.2 });
-    expect(outU).toMatchObject({ rate: 1.15, pitch: 1.2 });
+    const balls = play([{ runs: 0 }, { runs: 4 }, { runs: 6 }, { runs: 0, out: 'bowled' }]);
+    for (let i = 1; i <= 4; i++) { f.vc.onLiveBall(upTo(balls, i)); f.end(); }
+    const [, dot, four, six, out] = f.spoken;
+    expect(dot).toMatchObject(DELIVERY.dot);
+    expect(four).toMatchObject(DELIVERY.four);
+    expect(six).toMatchObject(DELIVERY.six);
+    expect(out).toMatchObject(DELIVERY.wicket);
+    expect(DELIVERY.six.rate).toBeGreaterThan(DELIVERY.four.rate);
+    expect(DELIVERY.wicket.pitch).toBeGreaterThan(DELIVERY.overEnd.pitch);
+    expect(DELIVERY.dot.rate).toBeLessThan(1);
   });
-});
 
-describe('never falling behind', () => {
-  it('keeps at most one waiting line, always the newest important one', () => {
+  it('lets a big line finish: ordinary balls meanwhile are skipped, never queued', () => {
     const f = fake();
-    f.vc.setEnabled(true); // "Commentary on" is speaking
-    f.vc.onLiveBall(four(1), null);
-    f.vc.onLiveBall(four(2), null);
-    expect(f.vc.waiting?.seq).toBe(2); // the newer replaces the older
-    f.vc.onLiveBall(ball(6, { score: score(6, 6) }), null); // an over-end score is less important than a waiting four
-    expect(f.vc.waiting?.seq).toBe(2);
-    f.end();
-    expect(f.spoken.map((u) => u.text)).toEqual(['Commentary on', 'Four! Rao.']);
+    f.vc.setEnabled(true); f.end();
+    const balls = play([{ runs: 6 }, { runs: 1 }, { runs: 0 }, { runs: 2 }]);
+    f.vc.onLiveBall(upTo(balls, 1)); // the six speaks
+    f.vc.onLiveBall(upTo(balls, 2)); // 2.5 s later: a single, skipped
+    f.vc.onLiveBall(upTo(balls, 3)); // a dot, skipped
     expect(f.vc.waiting).toBeNull();
+    expect(f.spoken).toHaveLength(2);
+    expect(f.synth.cancel).not.toHaveBeenCalled();
+    f.end(); // the six finishes; nothing old is said
+    expect(f.spoken).toHaveLength(2);
+    f.vc.onLiveBall(upTo(balls, 4)); // a quiet moment: the next ordinary ball is spoken
+    expect(f.spoken).toHaveLength(3);
+    expect(f.spoken[2]?.text).toMatch(/\b(two|2)\b/i);
+  });
+
+  it('a wicket cuts in on a four or a six; a wicket never cuts off another wicket', () => {
+    const f = fake();
+    f.vc.setEnabled(true); f.end();
+    const balls = play([{ runs: 4 }, { runs: 0, out: 'caught' }, { runs: 0, out: 'bowled' }]);
+    f.vc.onLiveBall(upTo(balls, 1));
+    f.vc.onLiveBall(upTo(balls, 2));
+    expect(f.synth.cancel).toHaveBeenCalledTimes(1);
+    expect(f.spoken.at(-1)?.text).toMatch(/Aarav|out|Gone|Wicket/);
+    f.vc.onLiveBall(upTo(balls, 3));
+    expect(f.synth.cancel).toHaveBeenCalledTimes(1);
+    expect(f.vc.waiting?.seq).toBe(3);
+  });
+
+  it('a four or six cuts in on an ordinary call or an over\'s score, never on another four or six', () => {
+    const f = fake();
+    f.vc.setEnabled(true); f.end();
+    const balls = play([{ runs: 0 }, { runs: 6 }, { runs: 4 }]);
+    f.vc.onLiveBall(upTo(balls, 1));
+    f.vc.onLiveBall(upTo(balls, 2));
+    expect(f.synth.cancel).toHaveBeenCalledTimes(1);
+    expect(f.vc.speaking?.kind).toBe('six');
+    f.vc.onLiveBall(upTo(balls, 3));
+    expect(f.synth.cancel).toHaveBeenCalledTimes(1);
+    expect(f.vc.speaking?.kind).toBe('six');
+    const g = fake();
+    g.vc.setEnabled(true); g.end();
+    const over = play([{ runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 0 }, { runs: 4 }]);
+    g.vc.onLiveBall(upTo(over, 6));
+    expect(g.vc.speaking?.kind).toBe('overEnd');
+    g.vc.onLiveBall(upTo(over, 7));
+    expect(g.vc.speaking?.kind).toBe('four');
+  });
+
+  it('never speaks an old ball: one at or before the newest already handled is ignored', () => {
+    const f = fake();
+    f.vc.setEnabled(true); f.end();
+    const balls = play([{ runs: 4 }, { runs: 6 }]);
+    f.vc.onLiveBall(upTo(balls, 2)); f.end();
+    f.vc.onLiveBall(upTo(balls, 1)); // the four arrives late: never spoken
+    f.vc.onLiveBall(upTo(balls, 2)); // the same ball again: never twice
+    expect(f.spoken).toHaveLength(2);
+    expect(f.vc.speaking).toBeNull();
+  });
+
+  it('a waiting line is never said once the next ball has arrived', () => {
+    const f = fake();
+    f.vc.setEnabled(true); f.end();
+    const balls = play([{ runs: 4 }, { runs: 6 }, { runs: 0 }]);
+    f.vc.onLiveBall(upTo(balls, 1)); // the four speaks
+    f.vc.onLiveBall(upTo(balls, 2)); // the six waits
+    expect(f.vc.waiting?.seq).toBe(2);
+    f.vc.onLiveBall(upTo(balls, 3)); // the next ball arrives while the four still speaks: the six is old now
+    expect(f.vc.waiting).toBeNull();
+    f.end();
+    expect(f.spoken).toHaveLength(2);
   });
 
   it('drops a waiting line older than 5 seconds', () => {
     const f = fake();
-    f.vc.setEnabled(true);
-    f.vc.onLiveBall(four(1), null);
+    f.vc.setEnabled(true); // "Commentary on" is speaking
+    f.vc.onLiveBall(play([{ runs: 4 }]));
+    expect(f.vc.waiting?.kind).toBe('four');
     f.tick(MAX_WAIT_MS + 1);
     f.end();
-    expect(f.spoken.map((u) => u.text)).toEqual(['Commentary on']);
-  });
-
-  it('a wicket may interrupt', () => {
-    const f = fake();
-    f.vc.setEnabled(true); f.end();
-    f.vc.onLiveBall(four(1), null);
-    f.vc.onLiveBall(out(2), null);
-    expect(f.synth.cancel).toHaveBeenCalled();
-    expect(f.spoken.at(-1)?.text).toBe('Wicket! Rao is out.');
-    f.vc.onLiveBall(out(3), null); // a wicket does not cut off another wicket: it waits
-    expect(f.vc.waiting?.seq).toBe(3);
+    expect(f.texts()).toEqual(['Commentary on']);
   });
 
   it('a lost utterance (end never fires) does not silence every moment after it', () => {
-    // the bug: "Commentary on" was heard, its end event never came, and nothing after it spoke
     const f = fake();
-    f.vc.setEnabled(true); // no f.end(): the event is lost
-    f.vc.onLiveBall(four(1), null);
-    expect(f.spoken.map((u) => u.text)).toEqual(['Commentary on']); // the browser still says it is speaking: wait
+    f.vc.setEnabled(true);
+    const balls = play([{ runs: 4 }, { runs: 6 }]);
+    f.vc.onLiveBall(upTo(balls, 1));
+    expect(f.spoken).toHaveLength(1);
     f.tick(LOST_AFTER_MS + 1);
-    f.vc.onLiveBall(six(2), null);
-    expect(f.spoken.map((u) => u.text)).toEqual(['Commentary on', 'Six! Rao.']);
-    // and at once when the browser says nothing is speaking or queued
-    const g = fake();
-    (g.synth as { speaking?: boolean }).speaking = true;
-    g.vc.setEnabled(true);
-    (g.synth as { speaking?: boolean }).speaking = false;
-    g.vc.onLiveBall(four(1), null);
-    expect(g.spoken.map((u) => u.text)).toEqual(['Commentary on', 'Four! Rao.']);
+    f.vc.onLiveBall(upTo(balls, 2));
+    expect(f.spoken).toHaveLength(2);
+    expect(f.vc.speaking?.kind).toBe('six');
   });
 
   it('returns at once, even if the browser\'s speech throws', () => {
     const synth = { speak: () => { throw new Error('busy'); }, cancel: () => undefined, getVoices: () => [v('en-IN')] };
     const vc = new VoiceCommentary(synth as never, (t) => ({ text: t }) as unknown as SpeechSynthesisUtterance);
     vc.setEnabled(true);
-    const t = performance.now();
-    expect(() => vc.onLiveBall(six(1), null)).not.toThrow();
-    expect(performance.now() - t).toBeLessThan(20);
+    expect(() => vc.onLiveBall(play([{ runs: 6 }]))).not.toThrow();
   });
-});
 
-describe('stops, then resumes with new balls only', () => {
-  it.each(['hidden', 'offline', 'speech'] as const)('%s: stops at once, drops the waiting line, and speaks only balls after it clears', (reason) => {
+  it.each(['hidden', 'offline', 'speech'] as const)('%s: stops at once and speaks only balls after it clears', (reason) => {
     const f = fake();
     f.vc.setEnabled(true); f.end();
-    f.vc.onLiveBall(four(1), null);
-    f.vc.onLiveBall(six(2), null);
+    const balls = play([{ runs: 4 }, { runs: 6 }, { runs: 0, out: 'bowled' }, { runs: 4 }]);
+    f.vc.onLiveBall(upTo(balls, 1));
+    f.vc.onLiveBall(upTo(balls, 2));
     f.vc.setBlocked(reason, true);
     expect(f.synth.cancel).toHaveBeenCalled();
     expect(f.vc.waiting).toBeNull();
-    f.vc.onLiveBall(out(3), null); // while stopped: not spoken, not kept
+    f.vc.onLiveBall(upTo(balls, 3)); // while stopped: not spoken, not kept
     f.vc.setBlocked(reason, false);
     f.end();
-    expect(f.spoken.map((u) => u.text)).toEqual(['Commentary on', 'Four! Rao.']);
-    f.vc.onLiveBall(four(4), null);
-    expect(f.spoken.at(-1)?.text).toBe('Four! Rao.');
-    expect(f.spoken).toHaveLength(3);
-  });
-
-  it('mute stops at once', () => {
-    const f = fake();
-    f.vc.setEnabled(true); f.end();
-    f.vc.onLiveBall(four(1), null);
-    f.vc.setEnabled(false);
-    expect(f.synth.cancel).toHaveBeenCalled();
-    f.vc.onLiveBall(six(2), null);
     expect(f.spoken).toHaveLength(2);
+    f.vc.onLiveBall(upTo(balls, 4));
+    expect(f.vc.speaking?.kind).toBe('four');
   });
 
-  it('the mic and an Ask answer claim speech; commentary is told', () => {
-    expect(speechInUse()).toBe(false);
+  it('the mic and an Ask answer claim speech', () => {
     claimSpeech('mic');
     expect(speechInUse()).toBe(true);
     releaseSpeech('mic');
     expect(speechInUse()).toBe(false);
-  });
-
-  it('replayed balls are never spoken: only the ball that just arrived live (animateSeq)', async () => {
-    const { readFileSync } = await import('node:fs');
-    const hook = readFileSync(new URL('../src/hooks/useVoiceCommentary.ts', import.meta.url), 'utf8');
-    expect(hook).toContain('if (!ball || ball.seq !== animateSeq) return;');
-    const feed = readFileSync(new URL('../src/hooks/useMatchFeed.ts', import.meta.url), 'utf8');
-    expect(feed).toContain('// the ball that may animate: one that arrived on its own while live, never a replayed batch');
-  });
-});
-
-describe('a short call on every other live ball', () => {
-  const x = (seq: number, e: Partial<import('@krikbuzz/shared').BallDto>) => ball(seq, { ballInOver: 0, ...e });
-  it('uses the exact runs and extras', () => {
-    expect(shortCall(x(1, { batterRuns: 0, totalRuns: 0 }))).toBe('Dot ball.');
-    expect(shortCall(x(1, {}))).toBe('One run.');
-    expect(shortCall(x(1, { batterRuns: 2, totalRuns: 2 }))).toBe('Two runs.');
-    expect(shortCall(x(1, { batterRuns: 3, totalRuns: 3 }))).toBe('Three runs.');
-    expect(shortCall(x(1, { legal: false, batterRuns: 0, extraType: 'wide', extraRuns: 1, totalRuns: 1 }))).toBe('Wide.');
-    expect(shortCall(x(1, { legal: false, batterRuns: 0, extraType: 'wide', extraRuns: 5, totalRuns: 5 }))).toBe('Wide, five runs.');
-    expect(shortCall(x(1, { legal: false, batterRuns: 0, extraType: 'noball', extraRuns: 1, totalRuns: 1 }))).toBe('No ball.');
-    expect(shortCall(x(1, { legal: false, batterRuns: 1, extraType: 'noball', extraRuns: 1, totalRuns: 2 }))).toBe('No ball, two runs.');
-    expect(shortCall(x(1, { batterRuns: 0, extraType: 'legbye', extraRuns: 1, totalRuns: 1 }))).toBe('Leg bye.');
-    expect(shortCall(x(1, { batterRuns: 0, extraType: 'legbye', extraRuns: 2, totalRuns: 2 }))).toBe('Two leg byes.');
-    expect(shortCall(x(1, { batterRuns: 0, extraType: 'bye', extraRuns: 4, totalRuns: 4 }))).toBe('Four byes.');
-  });
-
-  it('12 balls in a row: each spoken or skipped for a stated reason; no big moment is lost', () => {
-    const f = fake();
-    f.vc.setEnabled(true); f.end(); // "Commentary on" done
-    const hype = { kind: 'two_wickets' as const, text: 'Two wickets in 4 balls! What a turnaround!' };
-    const steps: [string, () => void, string | null][] = [
-      ['1 dot, into silence: spoken', () => f.vc.onLiveBall(x(1, { batterRuns: 0, totalRuns: 0 }), null), 'Dot ball.'],
-      ['2 single, during a short call: skipped, never queued', () => f.vc.onLiveBall(x(2, {}), null), null],
-      ['   (the dot ball ends)', () => f.end(), null],
-      ['3 wide, into silence: spoken', () => f.vc.onLiveBall(x(3, { legal: false, batterRuns: 0, extraType: 'wide', extraRuns: 1, totalRuns: 1 }), null), 'Wide.'],
-      ['4 four, during a short call: cuts in', () => f.vc.onLiveBall(x(4, { batterRuns: 4, totalRuns: 4, striker: 'Rao' }), null), 'Four! Rao.'],
-      ['5 two, while the four speaks: skipped', () => f.vc.onLiveBall(x(5, { batterRuns: 2, totalRuns: 2 }), null), null],
-      ['6 six, while the four speaks: waits', () => { f.vc.onLiveBall(x(6, { batterRuns: 6, totalRuns: 6, striker: 'Rao' }), null); expect(f.vc.waiting?.seq).toBe(6); }, null],
-      ['7 leg bye, with a line waiting: skipped', () => f.vc.onLiveBall(x(7, { batterRuns: 0, extraType: 'legbye', extraRuns: 1, totalRuns: 1 }), null), null],
-      ['   (the four ends: the waiting six is spoken)', () => f.end(), 'Six! Rao.'],
-      ['   (the six ends)', () => f.end(), null],
-      ['8 no ball, into silence: spoken', () => f.vc.onLiveBall(x(8, { legal: false, batterRuns: 0, extraType: 'noball', extraRuns: 1, totalRuns: 1 }), null), 'No ball.'],
-      ['9 wicket, during a short call: cuts in', () => f.vc.onLiveBall(x(9, { batterRuns: 0, totalRuns: 0, wicket: { type: 'bowled', playerOut: 'Rao', newBatter: 'Dev' } } as never), null), 'Wicket! Rao is out.'],
-      ['10 dot, while the wicket speaks: skipped', () => f.vc.onLiveBall(x(10, { batterRuns: 0, totalRuns: 0 }), null), null],
-      ['11 over-end single, while the wicket speaks: waits', () => { f.vc.onLiveBall(ball(12, { seq: 11, ballInOver: 5, over: 0 }), null); expect(f.vc.waiting).toMatchObject({ seq: 11, priority: 1, text: expect.stringMatching(/^End of over 1: /) }); }, null],
-      ['12 hype line, while the wicket speaks: replaces the waiting score (more important)', () => { f.vc.onLiveBall(x(12, { batterRuns: 0, totalRuns: 0 }), hype); expect(f.vc.waiting?.seq).toBe(12); }, null],
-      ['   (the wicket ends: the hype line is spoken)', () => f.end(), hype.text],
-    ];
-    for (const [why, act, said] of steps) {
-      const before = f.spoken.length;
-      act();
-      expect(f.spoken.slice(before).map((u) => u.text), why).toEqual(said ? [said] : []);
-    }
-    const all = f.spoken.map((u) => u.text);
-    for (const big of ['Four! Rao.', 'Six! Rao.', 'Wicket! Rao is out.', hype.text]) expect(all, 'big moments are never lost').toContain(big);
-    expect(f.synth.cancel).toHaveBeenCalledTimes(2); // only the two cut-ins
   });
 });

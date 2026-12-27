@@ -1,7 +1,6 @@
 import type { BallDto } from '@krikbuzz/shared';
 import { useEffect, useReducer, useRef } from 'react';
 import type { Connection } from '../lib/feedClient.js';
-import { hypeLines } from '../lib/hype.js';
 import { onSpeechBus, speechInUse } from '../lib/speechBus.js';
 import { VoiceCommentary } from '../lib/voiceCommentary.js';
 
@@ -54,7 +53,7 @@ export function useVoiceCommentary(balls: readonly BallDto[], animateSeq: number
     const held = ballsRef.current;
     const ball = held.at(-1);
     if (!ball || ball.seq !== animateSeq) return;
-    voice.current?.onLiveBall(ball, hypeLines(held).get(ball.seq) ?? null);
+    voice.current?.onLiveBall(held);
   }, [animateSeq]);
 
   // muting (or leaving the match) stops at once
