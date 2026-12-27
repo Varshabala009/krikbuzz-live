@@ -149,9 +149,11 @@ describe('the emoji tray', () => {
     expect(trayRoom(700, 300)).toBe(392);
     expect(trayRoom(300, 320)).toBe(0);
     expect(src('components/LiveReactions.tsx')).toContain('style={room === null ? undefined : { maxHeight: room }}');
-    // to the left of the heart, never wider than the space left of it
-    expect(css).toContain('width: min(20rem, calc(100vw - var(--dock-right) - 52px - 1.5rem));');
-    expect(src('components/LiveReactions.tsx')).toContain('reaction-tray absolute bottom-0 right-full mr-2 overflow-y-auto rounded-md');
+    // one row of 6 emojis and + (7 x 44 px + 16 px padding), never wider than the screen less 16 px a side
+    expect(7 * 44 + 16).toBeLessThanOrEqual(20.75 * 16);
+    expect(css).toContain('width: min(20.75rem, calc(100vw - 2rem));');
+    // phone: up from above the smiley (right edges lined up); wide: out to the left of the heart
+    expect(src('components/LiveReactions.tsx')).toContain('reaction-tray absolute bottom-full right-0 mb-2 overflow-y-auto rounded-md bg-raised p-2 lg:bottom-0 lg:right-full lg:mb-0 lg:mr-2');
   });
 });
 

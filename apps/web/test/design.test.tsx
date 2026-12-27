@@ -51,21 +51,69 @@ describe('one shared set of tokens', () => {
     }
   });
 
-  it('every text colour on every background is at least 4.5:1, and input borders at least 3:1', () => {
-    const hex = (name: string) => css.match(new RegExp(`--${name}: (#[0-9A-Fa-f]{6});`))?.[1] ?? '';
-    const lum = (h: string) => {
-      const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
-      return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+  // both themes: the same names, read from the dark :root block and the light override
+  const block = (selector: string) => {
+    const start = css.indexOf(`${selector} {`);
+    return css.slice(start, css.indexOf('\n}', start));
+  };
+  const themes = { dark: block(':root'), light: block(':root[data-theme="light"]') };
+  const lum = (h: string) => {
+    const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+  };
+  const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x! + 0.05) / (y! + 0.05); };
+  /** a colour at `alpha` over a background, as bg-wicket/12 paints it */
+  const over = (c: string, bg: string, alpha: number) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(c.slice(i, i + 2), 16) * alpha + parseInt(bg.slice(i, i + 2), 16) * (1 - alpha)).toString(16).padStart(2, '0')).join('');
+
+  for (const [name, text] of Object.entries(themes)) {
+    const hex = (token: string) => {
+      const v = text.match(new RegExp(`--${token}: (#[0-9A-Fa-f]{6});`))?.[1];
+      expect(v, `${name}: --${token}`).toBeDefined();
+      return v!;
     };
-    const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x! + 0.05) / (y! + 0.05); };
-    const backgrounds = ['bg-page', 'bg-surface', 'bg-raised'].map(hex);
-    expect(hex('bg-page')).toBe('#0E0F11'); // the charcoal set
-    for (const text of ['text-primary', 'text-muted', 'accent-primary', 'state-warning', 'state-error', 'state-info', 'event-wicket', 'event-six', 'event-four']) {
-      for (const bg of backgrounds) expect(ratio(hex(text), bg), `${text} on ${bg}`).toBeGreaterThanOrEqual(4.5);
-    }
-    for (const bg of backgrounds) expect(ratio(hex('border-strong'), bg), 'input border').toBeGreaterThanOrEqual(3);
-    for (const fill of ['event-wicket', 'event-six', 'event-four', 'team-a', 'team-b']) expect(ratio(hex('text-on-fill'), hex(fill)), fill).toBeGreaterThanOrEqual(4.5);
-    expect(ratio(hex('text-on-accent'), hex('accent-primary'))).toBeGreaterThanOrEqual(4.5);
+    it(`${name}: every text colour is at least 4.5:1 on every background, tint and hover shade`, () => {
+      const backgrounds = ['bg-page', 'bg-surface', 'bg-raised'].map(hex);
+      for (const t of ['text-primary', 'text-muted', 'accent-primary', 'state-warning', 'state-error', 'state-info', 'event-wicket', 'event-six', 'event-four']) {
+        for (const bg of backgrounds) expect(ratio(hex(t), bg), `${t} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      }
+      // event rows (hover is the strongest tint, 16%) and the Ask "not sure" card, on the surface
+      const surface = hex('bg-surface');
+      for (const [colour, alpha] of [['event-wicket', 0.16], ['event-six', 0.15], ['event-four', 0.15], ['state-warning', 0.1]] as const) {
+        const tint = over(hex(colour), surface, alpha);
+        for (const t of ['text-primary', 'text-muted', colour]) expect(ratio(hex(t), tint), `${t} on ${colour}/${alpha * 100}`).toBeGreaterThanOrEqual(4.5);
+      }
+      // the Live badge and the voice-on button: green on its own 12% tint, on page and surface
+      for (const bg of [hex('bg-page'), surface]) expect(ratio(hex('accent-primary'), over(hex('accent-primary'), bg, 0.12)), 'Live badge').toBeGreaterThanOrEqual(4.5);
+      // rows and menu items that hover to the line shade
+      for (const t of ['text-primary', 'text-muted']) expect(ratio(hex(t), hex('border-default')), `${t} on hover`).toBeGreaterThanOrEqual(4.5);
+      // text on the filled chips, badges and main buttons; disabled buttons use muted on raised (above)
+      for (const fill of ['event-wicket', 'event-six', 'event-four', 'team-a', 'team-b']) expect(ratio(hex('text-on-fill'), hex(fill)), fill).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(hex('text-on-accent'), hex('accent-primary')), 'main button').toBeGreaterThanOrEqual(4.5);
+      expect(ratio(hex('heart-icon'), hex('heart')), 'the heart').toBeGreaterThanOrEqual(4.5);
+    });
+
+    it(`${name}: control borders, the focus ring and icons are at least 3:1`, () => {
+      for (const bg of ['bg-page', 'bg-surface', 'bg-raised'].map(hex)) {
+        expect(ratio(hex('border-strong'), bg), 'input border').toBeGreaterThanOrEqual(3);
+        expect(ratio(hex('focus-ring'), bg), 'focus ring').toBeGreaterThanOrEqual(3);
+        // the smiley's icon on its soft pink tint, hovered (the strongest), over whatever is behind it
+        expect(ratio(hex('heart-ink'), over(hex('heart'), bg, 0.25)), 'smiley').toBeGreaterThanOrEqual(3);
+      }
+      for (const bg of ['bg-page', 'bg-surface'].map(hex)) expect(ratio(hex('heart'), bg), 'the heart circle').toBeGreaterThanOrEqual(3);
+    });
+  }
+
+  it('the two themes: the charcoal dark set and the given light set, with only token values changing', () => {
+    expect(themes.dark).toContain('--bg-page: #0E0F11;');
+    expect(themes.dark).toContain('color-scheme: dark;');
+    for (const v of ['--bg-page: #F5F6F7;', '--bg-surface: #FFFFFF;', '--bg-raised: #ECEEF0;', '--text-primary: #15171A;', '--text-muted: #555D66;', '--border-default: #DDE0E4;', 'color-scheme: light;']) expect(themes.light).toContain(v);
+    // every token the dark set defines, the light set redefines (none is left dark by accident),
+    // except the layout values, which do not change
+    const names = (t: string) => [...t.matchAll(/--([a-z-]+): #/g)].map((m) => m[1]);
+    expect(names(themes.light).sort()).toEqual(names(themes.dark).sort());
+    // no colour outside the two blocks
+    const rest = css.replace(themes.dark, '').replace(themes.light, '');
+    expect(rest).not.toMatch(/#[0-9A-Fa-f]{3,8}\b|rgba?\(|hsla?\(/);
   });
 
   it('green only for live, selected and main buttons', () => {

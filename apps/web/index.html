@@ -3,7 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0B1220" />
+    <meta name="theme-color" content="#0E0F11" />
+    <meta name="color-scheme" content="dark light" />
+    <!-- the theme before the first paint (Light, Dark or System; kept by src/lib/theme.ts), so it never flashes -->
+    <script>
+      (function () {
+        var choice = null;
+        try { choice = localStorage.getItem('krikbuzz-theme'); } catch (e) {}
+        var dark = choice === 'dark' || (choice !== 'light' && !(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches));
+        var theme = dark ? 'dark' : 'light';
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#0E0F11' : '#F5F6F7');
+      })();
+    </script>
     <meta name="description" content="Live score, ball-by-ball feed, predictions, chat and Ask the match for a simulated cricket match." />
     <title>Krikbuzz Live</title>
   </head>

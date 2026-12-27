@@ -4,6 +4,8 @@ import { Heart, Plus, SmilePlus, X } from 'lucide-react';
 import { useEffect, useId, useReducer, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import { api, ApiError } from '../lib/api.js';
+import { WIDE_QUERY } from '../hooks/useWide.js';
+import { watchTray } from '../lib/dismiss.js';
 import { countsText, FloatQueue, FLUSH_MS, OwnLedger, spreadOver, TapBatcher } from '../lib/reactions.js';
 
 const HOLD_REPEAT_MS = 140;
@@ -14,22 +16,7 @@ export function floatHeight(viewportH: number, headerBottom: number, layerBottom
 }
 const HIGHLIGHT_MS = 3000;
 
-/** A pointer press outside the control closes the tray; one on it (the tray, smiley or heart) does not. */
-export function pressedOutside(target: EventTarget | null, control: { contains(node: Node | null): boolean } | null): boolean {
-  return control !== null && !control.contains(target as Node | null);
-}
-
-/**
- * While the tray is open: Escape anywhere, or a press outside the control, closes it. Returns the
- * function that stops watching (called when the tray closes).
- */
-export function watchTray(doc: EventTarget, control: () => { contains(node: Node | null): boolean } | null, close: (how: 'escape' | 'outside') => void): () => void {
-  const onKey = (e: Event) => { if ((e as globalThis.KeyboardEvent).key === 'Escape') close('escape'); };
-  const onDown = (e: Event) => { if (pressedOutside(e.target, control())) close('outside'); };
-  doc.addEventListener('keydown', onKey);
-  doc.addEventListener('pointerdown', onDown);
-  return () => { doc.removeEventListener('keydown', onKey); doc.removeEventListener('pointerdown', onDown); };
-}
+export { pressedOutside, watchTray } from '../lib/dismiss.js';
 
 /** px the tray may grow upward: from the heart's bottom to 8 px under the scoreboard */
 export function trayRoom(controlBottom: number, headerBottom: number): number {
@@ -123,7 +110,9 @@ export function LiveReactions({ matchId, token, incoming, highlightKey, above = 
     const measure = () => {
       const header = document.querySelector('header');
       const box = control.current?.getBoundingClientRect();
-      if (header && box) setRoom(trayRoom(box.bottom, header.getBoundingClientRect().bottom));
+      // phone: the tray starts above the control; wide: beside it, from the heart's bottom
+      const from = window.matchMedia?.(WIDE_QUERY).matches ? box?.bottom : box?.top;
+      if (header && from !== undefined) setRoom(trayRoom(from, header.getBoundingClientRect().bottom));
     };
     measure();
     // Escape returns focus to the smiley; a tap outside leaves focus where the tap put it
@@ -212,7 +201,7 @@ export function LiveReactions({ matchId, token, incoming, highlightKey, above = 
         {open && (
           <div
             ref={picker} id={`${id}-picker`} role="dialog" aria-label="All reactions. Press Escape to close."
-            className="reaction-tray absolute bottom-0 right-full mr-2 overflow-y-auto rounded-md bg-raised p-2"
+            className="reaction-tray absolute bottom-full right-0 mb-2 overflow-y-auto rounded-md bg-raised p-2 lg:bottom-0 lg:right-full lg:mb-0 lg:mr-2"
             style={room === null ? undefined : { maxHeight: room }}
           >
             <div className="flex flex-wrap items-center" aria-label="Quick reactions" role="group">

@@ -1,18 +1,21 @@
 @import "tailwindcss";
 
-/* The tokens from context/ui-context.md. Components use only these, through the Tailwind
-   names below (bg-base, text-muted, border-line, ...), never a hex value. */
 /* The design tokens: every colour, type size, radius and the spacing step live here, and the
    Tailwind theme below is reset to only these names (bg-page, text-muted, text-score, rounded-md,
-   ...), so a component cannot reach for a value outside the set. No shadows, blurs or gradients
-   exist in the theme at all.
+   ...), so a component cannot reach for a value outside the set. No blurs or gradients exist in
+   the theme; the one glow is the reactions heart's.
 
-   Contrast, measured (WCAG 2): text on page / surface / raised 17.50 / 16.08 / 14.21; muted
-   8.77 / 8.06 / 7.12; live green 10.75 / 9.87 / 8.72; amber 10.87 / 9.98 / 8.82; wicket red
-   7.24 / 6.65 / 5.87; info blue 9.18 / 8.43 / 7.45; line-strong (input borders, non-text, 3:1
-   needed) 4.93 / 4.53 / 4.00. Text on the green, red, amber and blue fills 8.35 / 7.44 / 10.34 /
-   8.32; on the team badges 10.18 / 10.37. Event rows tint their colour at most 16% over surface:
-   text 11.39+, muted 5.71+, the event colour itself 5.21+. "line" is decorative (between rows). */
+   Two themes, one set of names: dark below, light in :root[data-theme="light"]. The theme is set
+   on <html> by a small script in index.html before the first paint (Light, Dark or System).
+
+   Contrast, measured (WCAG 2), and checked again by test/design.test.tsx for both themes:
+   dark: text on page / surface / raised 17.50 / 16.08 / 14.21; muted 8.77 / 8.06 / 7.12; green
+   10.75 / 9.87 / 8.72; amber 10.87 / 9.98 / 8.82; red 7.24 / 6.65 / 5.87; blue 9.18 / 8.43 /
+   7.45; control borders 4.93 / 4.53 / 4.00.
+   light: text 16.60 / 17.96 / 15.44; muted 6.17 / 6.68 / 5.74; green 5.73 / 6.20 / 5.33; amber
+   5.70 / 6.17 / 5.30; red 5.99 / 6.48 / 5.57; blue 5.76 / 6.23 / 5.36; control borders 3.96 /
+   4.28 / 3.68. Event rows tint their colour at most 16%: the colour on its own tint 4.24+ (large,
+   bold text), body text 13.6+, muted 5.0+. "line" is decorative (between rows). */
 :root {
   --bg-page: #0E0F11;
   --bg-surface: #17191C;
@@ -49,6 +52,34 @@
   --composer-h: 5.25rem;
   --lane-w: 4.5rem;
   color-scheme: dark;
+}
+/* light: the same names; darker green, amber, red and blue so they read as text on white, and
+   white on the darker fills */
+:root[data-theme="light"] {
+  --bg-page: #F5F6F7;
+  --bg-surface: #FFFFFF;
+  --bg-raised: #ECEEF0;
+  --border-default: #DDE0E4;
+  --border-strong: #737B85;
+  --text-primary: #15171A;
+  --text-muted: #555D66;
+  --accent-primary: #0F7035;
+  --text-on-accent: #FFFFFF;
+  --text-on-fill: #FFFFFF;
+  --focus-ring: #1F5BC6;
+  --state-error: #B8183F;
+  --state-success: #0F7035;
+  --state-warning: #8F5300;
+  --state-info: #1F5BC6;
+  --event-wicket: #B8183F;
+  --event-six: #8F5300;
+  --event-four: #1F5BC6;
+  --team-a: #5B32C7;
+  --team-b: #B0246E;
+  --heart: #DB2777;
+  --heart-icon: #FFFFFF;
+  --heart-ink: #BE185D;
+  color-scheme: light;
 }
 @media (min-width: 1024px) { :root { --page-pad: 1.5rem; } }
 @media (min-width: 1280px) { :root { --side-w: 460px; } }
@@ -193,9 +224,10 @@ li.ball-enter.flash-boundary-soft { animation: slide-in 160ms ease-out, flash-bo
 @media (hover: hover) { .heart-button:hover { box-shadow: 0 0 24px 5px color-mix(in srgb, var(--heart) 42%, transparent); } }
 @media (prefers-reduced-motion: no-preference) { .heart-button:active, .smiley-button:active { transform: scale(0.92); } }
 
-/* the tray grows out of the heart (bottom right), never wider than the screen allows */
+/* the tray grows out of the control: up from above the smiley on a phone, out to the left of the
+   heart on a wide screen. One row of 6 emojis and + (7 x 44 px + padding), never wider than the screen */
 @keyframes tray-grow { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: none; } }
-.reaction-tray { transform-origin: bottom right; animation: tray-grow 140ms ease-out; width: min(20rem, calc(100vw - var(--dock-right) - 52px - 1.5rem)); }
+.reaction-tray { transform-origin: bottom right; animation: tray-grow 140ms ease-out; width: min(20.75rem, calc(100vw - 2rem)); }
 
 @keyframes reaction-rise {
   0% { transform: translateY(0) scale(0.3); opacity: 0; }

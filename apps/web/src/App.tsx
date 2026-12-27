@@ -1,6 +1,7 @@
 import { LogIn, LogOut } from 'lucide-react';
 import { useState } from 'react';
 import { AuthSheet } from './components/AuthSheet.js';
+import { ThemeMenu } from './components/ThemeMenu.js';
 import { useSession } from './hooks/useSession.js';
 import { MatchScreen } from './screens/MatchScreen.js';
 
@@ -19,6 +20,8 @@ export function App() {
       </a>
       <nav aria-label="Account" className="page-x flex shrink-0 items-center justify-between gap-3 py-1.5">
         <span className="min-w-0"><span className="font-semibold">Krikbuzz Live</span><span className="ml-3 hidden text-xs text-muted md:inline">Never miss a ball. Every answer shows its working.</span></span>
+        <span className="flex min-w-0 items-center gap-1">
+        <ThemeMenu />
         {session ? (
           <span className="flex min-w-0 items-center gap-2 text-sm">
             <span className="truncate text-muted"><span className="hidden sm:inline">Signed in as </span><span className="text-primary">{session.user.name}</span>{session.user.role === 'admin' && ' (admin)'}</span>
@@ -31,6 +34,7 @@ export function App() {
             <LogIn className="h-4 w-4" aria-hidden /> Sign in
           </button>
         )}
+        </span>
       </nav>
       <MatchScreen matchId={MATCH_ID} session={session} onSignIn={() => setAuthOpen(true)} />
       <AuthSheet open={authOpen} onClose={() => setAuthOpen(false)} onSignedIn={signIn} />
